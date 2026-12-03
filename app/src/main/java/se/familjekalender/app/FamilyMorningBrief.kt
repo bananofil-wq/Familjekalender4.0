@@ -39,8 +39,8 @@ internal object FamilyMorningBrief {
         return manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
     fun setEnabled(context: Context, enabled: Boolean) {
-        val key = key(context) ?: return
-        prefs(context).edit().putBoolean(key, enabled).apply()
+        val prefKey = key(context) ?: return
+        prefs(context).edit().putBoolean(prefKey, enabled).apply()
         val manager = WorkManager.getInstance(context)
         if (enabled) {
             val request = PeriodicWorkRequestBuilder<FamilyMorningBriefWorker>(1, TimeUnit.HOURS).build()
@@ -52,9 +52,9 @@ internal object FamilyMorningBrief {
     }
     internal fun deliver(context: Context, date: LocalDate = LocalDate.now(), time: LocalTime = LocalTime.now()) {
         val p = prefs(context)
-        val key = key(context) ?: return
-        if (!p.getBoolean(key, false) || p.getString("ui_layout_mode", "") == "HUGO_CHILD") return
-        if (time.hour !in 7..10 || p.getString("${key}_last", "") == date.toString()) return
+        val prefKey = key(context) ?: return
+        if (!p.getBoolean(prefKey, false) || p.getString("ui_layout_mode", "") == "HUGO_CHILD") return
+        if (time.hour !in 7..10 || p.getString("${prefKey}_last", "") == date.toString()) return
         if (!notificationsAllowed(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Familje-AI · morgonrapport", NotificationManager.IMPORTANCE_DEFAULT))
@@ -73,9 +73,9 @@ internal object FamilyMorningBrief {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
-        if (key(context) != key || !enabled(context)) return
+        if (key(context) != prefKey || !enabled(context)) return
         manager.notify(NOTIFICATION_ID, notification)
-        p.edit().putString("${key}_last", date.toString()).apply()
+        p.edit().putString("${prefKey}_last", date.toString()).apply()
     }
 }
 
