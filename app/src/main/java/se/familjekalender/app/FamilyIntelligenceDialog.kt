@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import android.provider.Settings
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
@@ -34,6 +36,8 @@ internal fun FamilyIntelligenceDialog(
         }
     }
     val report = remember(events, members, today) { FamilyIntelligenceEngine.report(events, members, today) }
+    val context = LocalContext.current
+    var morningEnabled by remember { mutableStateOf(FamilyMorningBrief.enabled(context)) }
     var question by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     var voiceMessage by remember { mutableStateOf("") }
@@ -75,6 +79,30 @@ internal fun FamilyIntelligenceDialog(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Morgonpåminnelse", style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("På denna telefon", modifier = Modifier.weight(1f))
+                            Switch(checked = morningEnabled, enabled = FamilyMorningBrief.available(context),
+                                onCheckedChange = {
+                                    FamilyMorningBrief.setEnabled(context, it)
+                                    morningEnabled = it
+                                })
+                        }
+                        Text("En avisering mellan 07 och 11, när Android tillåter bakgrundsarbete. Inga kalenderuppgifter visas på låsskärmen.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (!FamilyMorningBrief.available(context)) Text("Välj vem som använder telefonen först.")
+                        if (!FamilyMorningBrief.notificationsAllowed(context)) {
+                            Text("Aviseringar är avstängda i Android.", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }) }
+                            }) { Text("Öppna aviseringsinställningar") }
+                        }
+                    }
+                }
                 Text("Smarta insikter", style = MaterialTheme.typography.titleMedium)
                 if (report.insights.isEmpty()) Text("Inga automatiska insikter utifrån inlästa uppgifter.")
                 report.insights.take(12).forEach { insight ->
@@ -86,7 +114,7 @@ internal fun FamilyIntelligenceDialog(
                 Text("Fråga familjeassistenten", style = MaterialTheme.typography.titleMedium)
                 listOf("Vad händer idag?", "Vad händer imorgon?", "Hur ser veckan ut?",
                     "Finns det krockrisker?", "Vad behöver vi förbereda?", "När finns familjetid?",
-                    "Vad behöver vi handla?", "Min dagsrapport", "Föreslå veckomeny", "Upptäck rutiner").forEach { prompt ->
+                    "Vad behöver vi handla?", "Min dagsrapport", "Föreslå veckomeny", "Upptäck rutiner", "Vem kan hämta imorgon kl 17:00?").forEach { prompt ->
                     OutlinedButton(onClick = { submitted = prompt }, modifier = Modifier.fillMaxWidth()) {
                         Text(prompt)
                     }

@@ -116,6 +116,7 @@ internal object FamilyIntelligenceEngine {
         }
         if (q.startsWith("lägg till") || q.startsWith("påminn"))
             return FamilyIntelligenceReply("Jag kan förbereda enkla aktiviteter, t.ex. Lägg till simning imorgon. För återkommande aktiviteter och påminnelser, använd kalenderns vanliga formulär.")
+        if (q.startsWith("vem kan")) return FamilyIntelligenceReply(FamilyPlanningInsights.responsibilityQuestion(question, clean, members, today))
         if ("inköp" in q || "handla" in q || "inköpslista" in q) {
             val items = shopping.filterNot { it.checked }.map { it.name }
             return FamilyIntelligenceReply(if (items.isEmpty()) "Inga oavklarade inköp i den inlästa listan." else items.joinToString("\n") { "• $it" })

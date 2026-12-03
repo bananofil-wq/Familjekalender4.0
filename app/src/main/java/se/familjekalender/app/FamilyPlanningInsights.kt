@@ -61,6 +61,53 @@ internal object FamilyPlanningInsights {
             }.distinct().sorted().take(10)
     }
 
+    internal fun responsibility(events: List<SyncEvent>, members: List<SyncMember>, date: LocalDate, start: LocalTime): String {
+        // Only explicit adult roles qualify; never infer adulthood from a name.
+        val adultRoles = setOf("mamma", "pappa", "förälder", "vuxen", "mor", "far", "adult", "parent", "mormor", "morfar", "farmor", "farfar")
+        val adults = members.filter { it.id != ALL_FAMILY_MEMBER_ID && it.role.trim().lowercase(locale) in adultRoles }
+        if (adults.isEmpty()) return "Inga familjemedlemmar med en känd vuxenroll. Ange roller i familjeinställningarna."
+        val from = date.atTime(start)
+        val until = from.plusMinutes(45)
+        val rows = shared(events).filter(::activity)
+        val statuses = adults.map { member ->
+            var busy = false
+            var uncertain = false
+            rows.filter { relevant(it, member.id) &&
+                !it.date.isAfter(until.toLocalDate()) && !lastDay(it).isBefore(date) }.forEach { event ->
+                val begins = runCatching { LocalTime.parse(event.time) }.getOrNull()
+                val ends = event.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+                if (begins == null || ends == null) {
+                    uncertain = true
+                } else {
+                    val eventFrom = event.date.atTime(begins)
+                    val eventUntil = lastDay(event).atTime(ends)
+                    if (eventUntil <= eventFrom) uncertain = true
+                    else if (eventFrom < until && eventUntil > from) busy = true
+                }
+            }
+            member.name + ": " + when {
+                busy -> "bokad under tidsfönstret"
+                uncertain -> "osäkert – en aktivitet saknar fullständig tid"
+                else -> "möjlig, ingen registrerad krock"
+            }
+        }
+        return "Förslag för ${date.format(dateFormat)} kl. $start (45 min). Kontrollera restid, arbete och faktisk tillgänglighet. Ingen tilldelas automatiskt.\n\n" + statuses.joinToString("\n")
+    }
+
+    internal fun responsibilityQuestion(question: String, events: List<SyncEvent>, members: List<SyncMember>, today: LocalDate): String {
+        val match = Regex("""^vem kan (?:hämta|lämna|handla|tvätta|hjälpa till) (idag|i dag|imorgon|i morgon|\d{4}-\d{2}-\d{2}) kl(?:\.|ockan)?\s*(\d{1,2}:\d{2})\??$""",
+            RegexOption.IGNORE_CASE).matchEntire(question.trim())
+            ?: return "Ange dag och klockslag, t.ex. Vem kan hämta imorgon kl 17:00?"
+        val date = when (match.groupValues[1].lowercase(locale)) {
+            "idag", "i dag" -> today
+            "imorgon", "i morgon" -> today.plusDays(1)
+            else -> runCatching { LocalDate.parse(match.groupValues[1]) }.getOrNull()
+        } ?: return "Datumet är inte giltigt."
+        val start = runCatching { LocalTime.parse(match.groupValues[2].padStart(5, '0')) }.getOrNull()
+            ?: return "Klockslaget är inte giltigt."
+        return responsibility(events, members, date, start)
+    }
+
     internal fun menu(events: List<SyncEvent>, today: LocalDate): List<FamilyMealSuggestion> {
         data class Recipe(val title: String, val minutes: Int, val ingredients: List<String>)
         val quick = listOf(
