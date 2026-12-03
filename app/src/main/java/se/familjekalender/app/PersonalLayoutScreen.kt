@@ -833,7 +833,7 @@ private fun PersonalTodayAgenda(
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        event.title,
+                                        eventLabelWithHandoffs(event),
                                         modifier = Modifier.weight(1f),
                                         fontSize = 12.sp,
                                         color = Color.White,

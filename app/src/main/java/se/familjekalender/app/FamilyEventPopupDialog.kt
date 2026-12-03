@@ -52,6 +52,7 @@ internal fun FamilyEventPopupDialog(
     onShowEvent: () -> Unit,
 ) {
     val spec = cleanThemeSpec(theme)
+    val handoff = FamilyHandoffPushPolicy.eventId(event.id) != null
     val oak = theme == CleanVisualTheme.OAK_WOOD
     val premium = isPremiumMaterialTheme(theme)
     val light = isLightCleanTheme(theme) && !oak
@@ -153,7 +154,7 @@ internal fun FamilyEventPopupDialog(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    "Ny aktivitet",
+                                    if (handoff) "Ansvar i kalendern" else "Ny aktivitet",
                                     fontFamily = if (oak) FontFamily.Serif else spec.titleFont,
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -195,7 +196,7 @@ internal fun FamilyEventPopupDialog(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        "NYTT I KALENDERN",
+                                        if (handoff) "ANSVARET HAR ÄNDRATS" else "NYTT I KALENDERN",
                                         fontSize = 10.sp,
                                         letterSpacing = 1.5.sp,
                                         fontWeight = FontWeight.Bold,

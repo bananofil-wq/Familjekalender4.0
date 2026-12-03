@@ -813,11 +813,11 @@ internal fun MinimalCalendarScreen(
                                         Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(
-                                                cleanEventTitle(event),
+                                                eventLabelWithHandoffs(event, cleanEventTitle(event)),
                                                 color = dialogText,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
+                                                maxLines = eventTitleMaxLines(event),
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Row(
@@ -1004,11 +1004,11 @@ internal fun MinimalCalendarScreen(
                                                         Spacer(Modifier.width(7.dp))
                                                         Column(Modifier.weight(1f)) {
                                                             Text(
-                                                                cleanEventTitle(event),
+                                                                eventLabelWithHandoffs(event, cleanEventTitle(event)),
                                                                 color = dialogText,
                                                                 fontSize = 13.sp,
                                                                 fontWeight = FontWeight.SemiBold,
-                                                                maxLines = 1,
+                                                                maxLines = eventTitleMaxLines(event),
                                                                 overflow = TextOverflow.Ellipsis,
                                                             )
                                                             if (hasConflict) {
@@ -1069,7 +1069,7 @@ internal fun MinimalCalendarScreen(
             onDismissRequest = { openedEvent = null },
             title = {
                 Text(
-                    cleanEventTitle(event),
+                    eventLabelWithHandoffs(event, cleanEventTitle(event)),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1961,11 +1961,11 @@ private fun NordicAgendaRow(
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                cleanEventTitle(event).ifBlank { "Aktivitet" },
+                eventLabelWithHandoffs(event, cleanEventTitle(event).ifBlank { "Aktivitet" }),
                 color = if (darkMode) spec.text else Color(0xFF17334A),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = eventTitleMaxLines(event),
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -2386,7 +2386,7 @@ private fun CleanSummaryDialog(
                                             .distinctBy { it.id }
                                             .forEach { event ->
                                                 Text(
-                                                    "${cleanEventTime(event)} · ${cleanEventTitle(event)}  ›",
+                                                    "${cleanEventTime(event)} · ${eventTitleWithHandoffs(event, cleanEventTitle(event))}  ›",
                                                     color = Color(0xFFFFB1B8),
                                                     fontSize = 11.sp,
                                                     modifier = Modifier
@@ -2493,11 +2493,11 @@ private fun CleanGroupedActivityList(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                cleanEventTitle(event),
+                                eventLabelWithHandoffs(event, cleanEventTitle(event)),
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = eventTitleMaxLines(event),
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
@@ -2590,11 +2590,11 @@ private fun CleanGroupedActivityList(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    cleanEventTitle(event),
+                                    eventLabelWithHandoffs(event, cleanEventTitle(event)),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = eventTitleMaxLines(event),
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
