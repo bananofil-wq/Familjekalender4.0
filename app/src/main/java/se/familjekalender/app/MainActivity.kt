@@ -1127,6 +1127,7 @@ private fun SyncedApp(
             members = members,
             shopping = shopping,
             loadedFromNetwork = loadedFromNetwork,
+            deviceMemberId = deviceMemberId,
             onDismiss = { showFamilyIntelligence = false },
             onDraft = { draft ->
                 showFamilyIntelligence = false
