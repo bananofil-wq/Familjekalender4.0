@@ -87,7 +87,17 @@ internal object FamilyEventPopup {
         val id = data?.optString("event_id").orEmpty()
             .ifBlank { data?.optString("dedupe_key").orEmpty() }
             .ifBlank { notificationId }
-        val dialogTitle = if (title.isBlank() || title == "Familjekalendern") "Ny aktivitet" else title
+        val handoff = FamilyHandoffPushPolicy.eventId(id) != null
+        if (handoff && ::appContext.isInitialized) {
+            val activeFamily = appContext.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
+                .getString("family_id", null)
+            if (activeFamily.isNullOrBlank() || activeFamily != data?.optString("family_id")) return
+        }
+        val dialogTitle = when {
+            handoff -> "Ansvar i kalendern"
+            title.isBlank() || title == "Familjekalendern" -> "Ny aktivitet"
+            else -> title
+        }
         receive(id, dialogTitle, body)
     }
 

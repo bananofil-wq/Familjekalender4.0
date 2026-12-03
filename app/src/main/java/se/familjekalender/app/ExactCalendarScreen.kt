@@ -662,7 +662,7 @@ private fun DayOverviewPopup(
                                             Spacer(Modifier.width(10.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(
-                                                    displayEventTitle(event),
+                                                    eventLabelWithHandoffs(event, displayEventTitle(event)),
                                                     color = Color.White,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 14.sp,
@@ -1743,11 +1743,11 @@ private fun DayPanel(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    displayEventTitle(event),
+                                    eventLabelWithHandoffs(event, displayEventTitle(event)),
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
-                                    maxLines = 1,
+                                    maxLines = eventTitleMaxLines(event),
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (event.time.isNotBlank())
@@ -1773,7 +1773,7 @@ private fun DayPanel(
         val currentMember = members.find { it.id == event.memberId }
         AlertDialog(
             onDismissRequest = { selectedEvent = null },
-            title = { Text(displayEventTitle(event)) },
+            title = { Text(eventLabelWithHandoffs(event, displayEventTitle(event))) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Tid: ${event.time.ifBlank { "Ingen tid" }}")

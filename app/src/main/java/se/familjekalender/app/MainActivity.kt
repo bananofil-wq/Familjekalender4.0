@@ -522,6 +522,7 @@ private fun SyncedApp(
     }
     var editEvent by remember { mutableStateOf<SyncEvent?>(null) }
     var handledEventRequest by remember { mutableStateOf<String?>(null) }
+    var handoffDirectEventId by remember(session.id) { mutableStateOf<String?>(null) }
 
     // Opening a notification should select the exact event, not just the calendar tab.
     // If sync is still loading, retry automatically when the event list arrives.
@@ -544,6 +545,7 @@ private fun SyncedApp(
             handledEventRequest = requested
             selectedTab = 0
             selectedDate = target.date
+            handoffDirectEventId = FamilyHandoffPushPolicy.eventId(requested)?.let { target.id }
             editEvent = target
         }
     }
@@ -567,7 +569,20 @@ private fun SyncedApp(
     }
     var showCalendarChanges by remember(session.id, deviceMemberId) { mutableStateOf(false) }
     var showHandoffInbox by remember(session.id, deviceMemberId) { mutableStateOf(false) }
-    var handoffDirectEventId by remember(session.id, deviceMemberId) { mutableStateOf<String?>(null) }
+    var handoffLabels by remember(session.id) { mutableStateOf<Map<String, List<EventHandoff>>>(emptyMap()) }
+    val handoffLabelSync = remember(session.id) { kotlinx.coroutines.sync.Mutex() }
+    suspend fun refreshHandoffLabels() {
+        handoffLabelSync.lock()
+        try {
+            handoffLabels = FamilyHandoffLabels.load(session)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            handoffLabels = emptyMap()
+        } finally {
+            handoffLabelSync.unlock()
+        }
+    }
     LaunchedEffect(session.id, deviceMemberId) {
         val identity = deviceMemberId
         val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -655,7 +670,10 @@ private fun SyncedApp(
     // Event push can arrive between scheduled syncs. Fetch the latest events
     // immediately before attempting to navigate to the referenced event.
     LaunchedEffect(requestedEventId) {
-        if (!requestedEventId.isNullOrBlank()) refresh()
+        if (!requestedEventId.isNullOrBlank()) {
+            refresh()
+            refreshHandoffLabels()
+        }
     }
 
     LaunchedEffect(members, deviceMemberId) {
@@ -686,6 +704,15 @@ private fun SyncedApp(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(session.id, selectedTab, lifecycle) {
+        if (selectedTab != 0) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                refreshHandoffLabels()
+                delay(30_000L)
+            }
+        }
+    }
     LaunchedEffect(session.id, sportUrl, sportMemberId, lifecycle) {
         suspend fun syncExternalCalendars() {
             if (sportUrl.isNotBlank()) {
@@ -788,119 +815,125 @@ private fun SyncedApp(
                     },
                     label = "calendar-layout-mode",
                 ) { mode ->
-                    when (mode) {
-                        UiLayoutMode.MINIMAL ->
-                            MinimalCalendarScreen(
-                                session = session,
-                                selectedDate = selectedDate,
-                                onSelect = { selectedDate = it },
-                                events = events,
-                                members = members,
-                                shopping = shopping,
-                                onAdd = {
-                                    addEventInitialTitle = ""
-                                    showAddEvent = true
-                                },
-                                onEdit = { editEvent = it },
-                                onOpenShopping = { selectedTab = 1 },
-                                onOpenTodo = { selectedTab = 2 },
-                                onOpenFamily = { selectedTab = 3 },
-                                onOpenSettings = { selectedTab = 4 },
-                                onOpenLocation = { selectedTab = 5 },
-                                themeMode = themeMode,
-                                cleanVisualTheme = cleanVisualTheme,
-                            )
-
-                        UiLayoutMode.HUGO_CHILD ->
-                            HugoChildModeScreen(
-                                session = session,
-                                member =
-                                    members.firstOrNull { it.id == deviceMemberId }
-                                        ?.takeIf { it.name.equals("Hugo", ignoreCase = true) }
-                                        ?: members.firstOrNull {
-                                            it.name.equals("Hugo", ignoreCase = true)
-                                        },
-                                events = events,
-                                members = members,
-                                onOpenLocation = { selectedTab = 5 },
-                            )
-
-                        UiLayoutMode.PERSONAL ->
-                            PremiumModeBackground(themeMode = themeMode) {
-                                PersonalCalendarScreen(
+                    val handoffNames = remember(members) { members.associate { it.id to it.name } }
+                    CompositionLocalProvider(
+                        LocalCalendarHandoffs provides handoffLabels,
+                        LocalCalendarHandoffNames provides handoffNames,
+                    ) {
+                        when (mode) {
+                            UiLayoutMode.MINIMAL ->
+                                MinimalCalendarScreen(
                                     session = session,
-                                    prefs = appPrefs,
-                                    profile = personalProfile,
-                                    revision = personalLayoutRevision,
                                     selectedDate = selectedDate,
-                                    onSelectDate = { selectedDate = it },
+                                    onSelect = { selectedDate = it },
                                     events = events,
                                     members = members,
                                     shopping = shopping,
-                                    palette = palette,
-                                    themeMode = themeMode,
-                                    onAdd = {
-                                        addEventInitialTitle = ""
-                                        showAddEvent = true
-                                    },
-                                    onEditEvent = { editEvent = it },
-                                    onRefresh = {
-                                        refresh()
-                                        FamilyCalendarWidget.enqueueRefresh(context)
-                                    },
-                                )
-                            }
-
-                        UiLayoutMode.FULL ->
-                            PremiumModeBackground(themeMode = themeMode) {
-                                FullModeDashboard(
-                                    session = session,
-                                    selectedDate = selectedDate,
-                                    onSelectDate = { selectedDate = it },
-                                    events = events,
-                                    members = members,
-                                    shopping = shopping,
-                                    palette = palette,
-                                    themeMode = themeMode,
-                                    addMenuRequest = assistantAddRequest,
-                                    onAssistantAdd = { assistantAddRequest++ },
-                                    onAdd = {
-                                        addEventInitialTitle = ""
-                                        showAddEvent = true
-                                    },
-                                    onAddLaundry = {
-                                        addEventInitialTitle = "Tvätt"
-                                        showAddEvent = true
-                                    },
-                                    onOpenSettings = { selectedTab = 4 },
-                                    onEditEvent = { editEvent = it },
-                                    onRefresh = {
-                                        scope.launch { refresh() }
-                                    },
-                                )
-                            }
-
-                        UiLayoutMode.RUNNING ->
-                            Box(Modifier.fillMaxSize().background(Color(0xFF0D0F10))) {
-                                SportPremiumDashboard(
-                                    session = session,
-                                    selectedDate = selectedDate,
-                                    onSelectDate = { selectedDate = it },
-                                    events = events,
-                                    members = members,
                                     onAdd = {
                                         addEventInitialTitle = ""
                                         showAddEvent = true
                                     },
                                     onEdit = { editEvent = it },
+                                    onOpenShopping = { selectedTab = 1 },
+                                    onOpenTodo = { selectedTab = 2 },
+                                    onOpenFamily = { selectedTab = 3 },
                                     onOpenSettings = { selectedTab = 4 },
                                     onOpenLocation = { selectedTab = 5 },
-                                    onRefresh = {
-                                        refresh()
-                                        FamilyCalendarWidget.enqueueRefresh(context)
-                                    },
+                                    themeMode = themeMode,
+                                    cleanVisualTheme = cleanVisualTheme,
                                 )
-                            }
+
+                            UiLayoutMode.HUGO_CHILD ->
+                                HugoChildModeScreen(
+                                    session = session,
+                                    member =
+                                        members.firstOrNull { it.id == deviceMemberId }
+                                            ?.takeIf { it.name.equals("Hugo", ignoreCase = true) }
+                                            ?: members.firstOrNull {
+                                                it.name.equals("Hugo", ignoreCase = true)
+                                            },
+                                    events = events,
+                                    members = members,
+                                    onOpenLocation = { selectedTab = 5 },
+                                )
+
+                            UiLayoutMode.PERSONAL ->
+                                PremiumModeBackground(themeMode = themeMode) {
+                                    PersonalCalendarScreen(
+                                        session = session,
+                                        prefs = appPrefs,
+                                        profile = personalProfile,
+                                        revision = personalLayoutRevision,
+                                        selectedDate = selectedDate,
+                                        onSelectDate = { selectedDate = it },
+                                        events = events,
+                                        members = members,
+                                        shopping = shopping,
+                                        palette = palette,
+                                        themeMode = themeMode,
+                                        onAdd = {
+                                            addEventInitialTitle = ""
+                                            showAddEvent = true
+                                        },
+                                        onEditEvent = { editEvent = it },
+                                        onRefresh = {
+                                            refresh()
+                                            FamilyCalendarWidget.enqueueRefresh(context)
+                                        },
+                                    )
+                                }
+
+                            UiLayoutMode.FULL ->
+                                PremiumModeBackground(themeMode = themeMode) {
+                                    FullModeDashboard(
+                                        session = session,
+                                        selectedDate = selectedDate,
+                                        onSelectDate = { selectedDate = it },
+                                        events = events,
+                                        members = members,
+                                        shopping = shopping,
+                                        palette = palette,
+                                        themeMode = themeMode,
+                                        addMenuRequest = assistantAddRequest,
+                                        onAssistantAdd = { assistantAddRequest++ },
+                                        onAdd = {
+                                            addEventInitialTitle = ""
+                                            showAddEvent = true
+                                        },
+                                        onAddLaundry = {
+                                            addEventInitialTitle = "Tvätt"
+                                            showAddEvent = true
+                                        },
+                                        onOpenSettings = { selectedTab = 4 },
+                                        onEditEvent = { editEvent = it },
+                                        onRefresh = {
+                                            scope.launch { refresh() }
+                                        },
+                                    )
+                                }
+
+                            UiLayoutMode.RUNNING ->
+                                Box(Modifier.fillMaxSize().background(Color(0xFF0D0F10))) {
+                                    SportPremiumDashboard(
+                                        session = session,
+                                        selectedDate = selectedDate,
+                                        onSelectDate = { selectedDate = it },
+                                        events = events,
+                                        members = members,
+                                        onAdd = {
+                                            addEventInitialTitle = ""
+                                            showAddEvent = true
+                                        },
+                                        onEdit = { editEvent = it },
+                                        onOpenSettings = { selectedTab = 4 },
+                                        onOpenLocation = { selectedTab = 5 },
+                                        onRefresh = {
+                                            refresh()
+                                            FamilyCalendarWidget.enqueueRefresh(context)
+                                        },
+                                    )
+                                }
+                        }
                     }
                 }
             } else {
@@ -1262,7 +1295,11 @@ private fun SyncedApp(
             members = members,
             hasSeries = event.editableSeriesId() != null,
             actions = if (uiLayoutMode == UiLayoutMode.HUGO_CHILD) null else ({
-                FamilyEventHandoffAction(session, event, members, deviceMemberId, initiallyOpen = handoffDirectEventId == event.id)
+                FamilyEventHandoffAction(
+                    session, event, members, deviceMemberId,
+                    initiallyOpen = handoffDirectEventId == event.id,
+                    onHandoffsChanged = { scope.launch { refreshHandoffLabels() } },
+                )
             }),
             onDismiss = { editEvent = null; handoffDirectEventId = null },
             onSave = { title, date, time, endTime, memberId, entryKind, editScope ->

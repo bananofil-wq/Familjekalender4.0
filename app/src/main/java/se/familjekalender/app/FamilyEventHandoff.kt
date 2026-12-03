@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -125,7 +126,7 @@ internal object FamilyEventHandoffStore {
     }
 
     suspend fun save(session: FamilySession, event: SyncEvent, task: HandoffTask, previous: EventHandoff?,
-        assignee: String?, accepted: Boolean): Unit = withContext(Dispatchers.IO) {
+        assignee: String?, accepted: Boolean): EventHandoff = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("assignee_id", assignee?.let { UUID.fromString(it).toString() } ?: JSONObject.NULL)
             .put("accepted", accepted)
@@ -141,7 +142,7 @@ internal object FamilyEventHandoffStore {
             SupabaseSync.request("PATCH", path(session, event.id) +
                 "&task=eq.${task.name}&version=eq.${UUID.fromString(previous.version)}", body, session.code)
         }
-        check(parse(result).size == 1) { "Ansvaret ändrades på en annan telefon." }
+        checkNotNull(parse(result).singleOrNull()) { "Ansvaret ändrades på en annan telefon." }
     }
 
     suspend fun remove(session: FamilySession, event: SyncEvent, previous: EventHandoff): Unit =
@@ -160,12 +161,14 @@ internal fun FamilyEventHandoffAction(
     members: List<SyncMember>,
     deviceMemberId: String?,
     initiallyOpen: Boolean = false,
+    onHandoffsChanged: () -> Unit = {},
 ) {
     if (event.source.contains("reminder", ignoreCase = true) || event.source.contains("private", ignoreCase = true)
         || event.title.trimStart().startsWith("🔔") || isBirthdayEvent(event)
     ) return
     val people = members.filterNot { it.id == ALL_FAMILY_MEMBER_ID }
     val me = people.firstOrNull { it.id == deviceMemberId }
+    val pushPrefs = LocalContext.current.getSharedPreferences("family_calendar", 0)
     val scope = rememberCoroutineScope()
     val key = "${session.id}:${event.id}:${me?.id.orEmpty()}"
     val lock = remember(key) { Mutex() }
@@ -192,18 +195,20 @@ internal fun FamilyEventHandoffAction(
             delay(10_000)
         }
     }
-    fun change(action: suspend () -> Unit) {
+    fun change(previous: EventHandoff?, action: suspend () -> EventHandoff?) {
+        val actor = me ?: return
         if (busy) return
         busy = true
         error = null
         scope.launch {
             try {
                 lock.withLock {
-                    try {
-                        action()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
+                    val saved = afterConfirmedHandoffWrite(action) { updated ->
+                        runCatching { onHandoffsChanged() }
+                        FamilyHandoffPushPolicy.plan(event, actor.id, people.map { it.id }, previous, updated)
+                            ?.let { FamilyHandoffPush.enqueue(session, it, pushPrefs.getString("push_device_id", null)) }
+                    }
+                    if (!saved) {
                         error = "Ändringen sparades inte. Kontrollera aktuell status och försök igen."
                     }
                     try {
@@ -246,7 +251,7 @@ internal fun FamilyEventHandoffAction(
                     }, style = MaterialTheme.typography.bodyMedium)
                     if (me != null && status == HandoffStatus.OPEN) {
                         TextButton(enabled = !busy, onClick = {
-                            change { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
+                            change(existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
                         }) { Text("Jag tar det") }
                         TextButton(enabled = !busy && people.any { it.id != me.id }, onClick = { choose = task }) {
                             Text("Kan du ta det?")
@@ -255,7 +260,7 @@ internal fun FamilyEventHandoffAction(
                             people.filter { it.id != me.id }.forEach { person ->
                                 OutlinedButton(enabled = !busy, onClick = {
                                     choose = null
-                                    change { FamilyEventHandoffStore.save(session, event, task, existing, person.id, false) }
+                                    change(existing) { FamilyEventHandoffStore.save(session, event, task, existing, person.id, false) }
                                 }) { Text("Fråga ${person.name}") }
                             }
                             TextButton(onClick = { choose = null }) { Text("Avbryt frågan") }
@@ -263,15 +268,21 @@ internal fun FamilyEventHandoffAction(
                     }
                     if (me != null && mine && existing != null) {
                         if (status != HandoffStatus.ACCEPTED) TextButton(enabled = !busy, onClick = {
-                            change { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
+                            change(existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
                         }) { Text(if (status == HandoffStatus.RECONFIRM) "Bekräfta ny tid" else "Jag tar det") }
                         TextButton(enabled = !busy, onClick = {
-                            change { FamilyEventHandoffStore.remove(session, event, existing) }
+                            change(existing) {
+                                FamilyEventHandoffStore.remove(session, event, existing)
+                                null
+                            }
                         }) { Text(if (status == HandoffStatus.REQUESTED) "Tacka nej" else "Lämna ansvaret") }
                     }
                     if (me != null && !mine && status == HandoffStatus.REQUESTED && existing != null)
                         TextButton(enabled = !busy, onClick = {
-                            change { FamilyEventHandoffStore.remove(session, event, existing) }
+                            change(existing) {
+                                FamilyEventHandoffStore.remove(session, event, existing)
+                                null
+                            }
                         }) { Text("Ta tillbaka frågan") }
                 }
             }

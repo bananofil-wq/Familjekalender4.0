@@ -741,7 +741,7 @@ internal fun HugoChildModeScreen(
                                 modifier = Modifier.width(50.dp),
                             )
                             Text(
-                                event.title,
+                                eventLabelWithHandoffs(event),
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 maxLines = 2,

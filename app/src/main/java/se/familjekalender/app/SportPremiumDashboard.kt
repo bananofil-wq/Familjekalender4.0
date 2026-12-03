@@ -543,11 +543,11 @@ private fun SportTraining(
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                cleanSportTitle(event.title),
+                                eventLabelWithHandoffs(event, cleanSportTitle(event.title)),
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = eventTitleMaxLines(event),
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
@@ -889,7 +889,7 @@ private fun NextSportActivityCard(
                     Text("NÄSTA AKTIVITET", color = SportMuted, fontSize = 9.sp, letterSpacing = 1.sp)
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        listOfNotNull(member?.name, cleanSportTitle(event.title)).joinToString(" · "),
+                        listOfNotNull(member?.name, eventTitleWithHandoffs(event, cleanSportTitle(event.title))).joinToString(" · "),
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -1059,7 +1059,7 @@ private fun SportAgendaRow(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    listOfNotNull(member?.name, cleanSportTitle(event.title)).joinToString(" · "),
+                    listOfNotNull(member?.name, eventTitleWithHandoffs(event, cleanSportTitle(event.title))).joinToString(" · "),
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
