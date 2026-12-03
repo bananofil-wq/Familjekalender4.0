@@ -152,16 +152,7 @@ internal fun MinimalCalendarScreen(
 ) {
     val context = LocalContext.current
     val locale = remember { Locale("sv", "SE") }
-    // Keep the summary and its open dialog up to date across local midnight.
-    val today by produceState(initialValue = LocalDate.now()) {
-        while (true) {
-            val now = java.time.ZonedDateTime.now()
-            value = now.toLocalDate()
-            val nextMidnight = value.plusDays(1).atStartOfDay(now.zone)
-            val untilMidnight = java.time.Duration.between(now, nextMidnight).toMillis()
-            kotlinx.coroutines.delay(untilMidnight.coerceIn(1L, 60_000L))
-        }
-    }
+    val today by rememberCalendarOverviewToday()
     var month by remember { mutableStateOf(YearMonth.from(selectedDate)) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -208,10 +199,8 @@ internal fun MinimalCalendarScreen(
         remember(events, members, selectedDate) {
             analyzeCalendarConflicts(events, members, selectedDate)
         }
-    val conflictDates =
-        remember(events, members) {
-            analyzeCalendarConflicts(events, members).map { it.date }.toSet()
-        }
+    val allConflicts = remember(events, members) { analyzeCalendarConflicts(events, members) }
+    val conflictDates = remember(allConflicts) { allConflicts.map { it.date }.toSet() }
 
     val weekStart =
         remember(selectedDate) {
@@ -224,32 +213,12 @@ internal fun MinimalCalendarScreen(
                 .filter { it.date == selectedDate && !isCleanReminderEvent(it) }
                 .sortedWith(compareBy<SyncEvent> { it.time }.thenBy { it.title })
         }
-    val weekActivities =
-        remember(events, weekStart, weekEnd) {
-            events
-                .filter {
-                    !it.date.isBefore(weekStart) &&
-                        !it.date.isAfter(weekEnd) &&
-                        !isCleanReminderEvent(it)
-                }
-                .sortedWith(compareBy<SyncEvent> { it.date }.thenBy { it.time }.thenBy { it.title })
-        }
-    val weekConflicts =
-        remember(events, members, weekStart, weekEnd) {
-            analyzeCalendarConflicts(events, members)
-                .filter { !it.date.isBefore(weekStart) && !it.date.isAfter(weekEnd) }
-        }
-    val weekReminders =
-        remember(events, weekStart, weekEnd, today) {
-            events
-                .filter {
-                    isCleanReminderEvent(it) &&
-                        !it.date.isBefore(weekStart) &&
-                        !it.date.isAfter(weekEnd) &&
-                        (isPermanentReminderSource(it.source) || !it.date.isBefore(today))
-                }
-                .sortedWith(compareBy<SyncEvent> { it.date }.thenBy { it.time }.thenBy { it.title })
-        }
+    val upcomingWeek = remember(events, allConflicts, weekStart, today) {
+        upcomingCalendarWeek(events, allConflicts, weekStart, today)
+    }
+    val weekActivities = upcomingWeek.activities
+    val weekConflicts = upcomingWeek.conflicts
+    val weekReminders = upcomingWeek.reminders
 
     LaunchedEffect(selectedDate) {
         val target = YearMonth.from(selectedDate)
@@ -2328,7 +2297,7 @@ private fun CleanSummaryDialog(
 
                     CleanSummaryKind.WEEK -> {
                         if (weekActivities.isEmpty()) {
-                            CleanSummaryEmpty("Inga aktiviteter den här veckan.")
+                            CleanSummaryEmpty("Inga kommande aktiviteter den här veckan.")
                         } else {
                             weekActivities.groupBy { it.date }.toSortedMap().forEach { (date, dayEvents) ->
                                 Text(
@@ -2356,7 +2325,7 @@ private fun CleanSummaryDialog(
 
                     CleanSummaryKind.CONFLICTS -> {
                         if (conflicts.isEmpty()) {
-                            CleanSummaryEmpty("Inga krockar den här veckan.")
+                            CleanSummaryEmpty("Inga kommande krockar den här veckan.")
                         } else {
                             conflicts.forEach { conflict ->
                                 Surface(
@@ -2403,7 +2372,7 @@ private fun CleanSummaryDialog(
 
                     CleanSummaryKind.REMINDERS -> {
                         if (reminders.isEmpty()) {
-                            CleanSummaryEmpty("Inga påminnelser den här veckan.")
+                            CleanSummaryEmpty("Inga kommande påminnelser den här veckan.")
                         } else {
                             reminders.forEach { event ->
                                 CleanSummaryEventRow(

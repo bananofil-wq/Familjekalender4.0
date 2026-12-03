@@ -38,6 +38,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
             val reminder: Boolean,
             val birthday: Boolean,
             val color: Int,
+            val pickup: String = "",
         )
 
         private sealed interface Item {
@@ -58,62 +59,44 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
 
         override fun onDataSetChanged() {
             items.clear()
-            val prefs = context.getSharedPreferences(
-                FamilyCalendarWidget.WIDGET_PREFS, Context.MODE_PRIVATE
-            )
-            val cached = prefs.getString(
-                FamilyCalendarWidget.cachedRowsPrefKey(widgetId), "[]"
-            ) ?: "[]"
-            val today = LocalDate.now()
-            val todayKey = today.toString()
-            val todayRows = mutableListOf<CachedEvent>()
-            runCatching {
-                val array = JSONArray(cached)
-                repeat(array.length()) { index ->
-                    val obj = array.optJSONObject(index) ?: return@repeat
-                    // Cached future events are deliberately not rendered, even offline.
-                    if (obj.optString("date") != todayKey) return@repeat
-                    val activity = obj.optString("activity")
-                    todayRows += CachedEvent(
-                        eventId = obj.optString("eventId"),
-                        date = todayKey,
-                        who = obj.optString("who"),
-                        activity = activity,
-                        time = obj.optString("time"),
-                        laundry = obj.optBoolean("laundry", false),
-                        reminder = obj.optBoolean(
-                            "reminder", activity.trimStart().startsWith("🔔")
-                        ),
-                        birthday = obj.optBoolean("birthday", false),
-                        color = obj.optInt("color", 0xFF69B9F4.toInt()),
-                    )
-                }
-            }.onFailure {
-                android.util.Log.w("FamilyCalendarWidget", "Invalid offline widget rows", it)
-            }
-
-            // Reminders (including today's) are displayed only in the pinned weekly footer.
-            val activities = todayRows.filterNot { it.reminder || it.birthday }
-            val count = activities.size
+            val prefs = context.getSharedPreferences(FamilyCalendarWidget.WIDGET_PREFS, Context.MODE_PRIVATE)
+            val family = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE).getString("family_id", null)
+            val cached = prefs.getString(FamilyCalendarWidget.cachedRowsPrefKey(widgetId), "[]") ?: "[]"
+            val savedFamily = prefs.getString(FamilyCalendarWidget.cachedFamilyPrefKey(widgetId), null)
+            val now = java.time.LocalDateTime.now()
+            val today = now.toLocalDate()
+            val rows = if (family.isNullOrBlank() || family != savedFamily) JSONArray()
+                else runCatching { JSONArray(cached) }.getOrElse { JSONArray() }
+            val agenda = widgetAgendaPreview(now, readWidgetAgendaSlots(rows))
+            val showTomorrow = agenda.remainingToday.isEmpty() && (agenda.finishedToday || agenda.tomorrow.isNotEmpty())
+            val day = if (showTomorrow) today.plusDays(1) else today
+            val activities = if (showTomorrow) agenda.tomorrow.take(3) else agenda.remainingToday
+            val count = if (showTomorrow) agenda.tomorrow.size else activities.size
             val countLabel = if (count == 1) "1 aktivitet" else "$count aktiviteter"
-            items += Item.Header("Idag ${today.dayOfMonth}/${today.monthValue}  ·  $countLabel")
+            val dayLabel = if (showTomorrow) "Imorgon" else "Idag"
+            items += Item.Header("$dayLabel ${day.dayOfMonth}/${day.monthValue}  ·  $countLabel")
 
-            // Every activity is shown directly; no member/day groups hiding today's rows.
-            activities.forEach { items += Item.Event(it) }
+            activities.forEach { slot ->
+                val row = rows.optJSONObject(slot.index) ?: return@forEach
+                items += Item.Event(CachedEvent(
+                    eventId = row.optString("eventId"),
+                    date = slot.date.toString(),
+                    who = row.optString("who"),
+                    activity = row.optString("activity"),
+                    time = row.optString("time"),
+                    laundry = row.optBoolean("laundry", false),
+                    reminder = false,
+                    birthday = false,
+                    color = row.optInt("color", 0xFF69B9F4.toInt()),
+                    pickup = row.optString("pickup"),
+                ))
+            }
             if (activities.isEmpty()) {
-                items += Item.Event(
-                    CachedEvent(
-                        eventId = "",
-                        date = todayKey,
-                        who = "",
-                        activity = "Inga aktiviteter idag",
-                        time = "",
-                        laundry = false,
-                        reminder = false,
-                        birthday = false,
-                        color = 0xFF758595.toInt(),
-                    )
-                )
+                items += Item.Event(CachedEvent(
+                    eventId = "", date = day.toString(), who = "",
+                    activity = if (showTomorrow) "Inget planerat imorgon" else "Inga aktiviteter idag",
+                    time = "", laundry = false, reminder = false, birthday = false, color = 0xFF758595.toInt(),
+                ))
             }
         }
 
@@ -155,18 +138,20 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                         setTextViewText(R.id.widget_item_who, event.who)
                         val isLaundry = event.laundry ||
                             event.activity.trimStart().startsWith("tvätt", ignoreCase = true)
-                        setTextViewText(
-                            R.id.widget_item_activity,
-                            if (isLaundry) event.activity
-                                .replace(Regex("^(\\s*🧺\\s*)+"), "").trimStart()
-                            else event.activity,
-                        )
+                        val baseTitle = if (isLaundry) event.activity
+                            .replace(Regex("^(\\s*🧺\\s*)+"), "").trimStart() else event.activity
+                        val displayTitle: CharSequence = if (event.pickup.isBlank()) baseTitle else
+                            android.text.SpannableString("$baseTitle (${event.pickup})").apply {
+                                setSpan(android.text.style.RelativeSizeSpan(.82f), baseTitle.length, length,
+                                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                        setTextViewText(R.id.widget_item_activity, displayTitle)
                         setViewVisibility(
                             R.id.widget_item_laundry_icon,
                             if (isLaundry) View.VISIBLE else View.GONE,
                         )
                         setTextViewText(R.id.widget_item_time, event.time)
-                        val liveStatus = if (WidgetFeatureSettings.enabled(
+                        val liveStatus = if (event.date == LocalDate.now().toString() && WidgetFeatureSettings.enabled(
                                 context, WidgetFeatureSettings.LIVE_STATUS
                             )) widgetLiveStatus(event.time, LocalTime.now()) else ""
                         setTextViewText(R.id.widget_item_live_status, liveStatus)

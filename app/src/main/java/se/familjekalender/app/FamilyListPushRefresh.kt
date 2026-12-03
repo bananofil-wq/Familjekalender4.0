@@ -42,6 +42,7 @@ internal object FamilyListPushRefresh {
             return false
         }
         return notificationType == "family_list_changed" ||
+            FamilyHandoffPushPolicy.eventId(dedupeKey.orEmpty()) != null ||
             listPrefixes.any { dedupeKey.orEmpty().startsWith(it) }
     }
 

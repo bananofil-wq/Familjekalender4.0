@@ -76,7 +76,7 @@ internal fun DesignedCleanSummaryDialog(
             ) {
                 if (kind == "CONFLICTS") {
                     if (conflicts.isEmpty()) {
-                        Text("Inga krockar den här veckan.", color = spec.muted, fontSize = 13.sp)
+                        Text("Inga kommande krockar den här veckan.", color = spec.muted, fontSize = 13.sp)
                     } else {
                         conflicts.forEach { conflict ->
                             Surface(
@@ -105,8 +105,8 @@ internal fun DesignedCleanSummaryDialog(
                 } else {
                     if (events.isEmpty()) {
                         Text(when (kind) {
-                            "REMINDERS" -> "Inga påminnelser den här veckan."
-                            "WEEK" -> "Inga aktiviteter den här veckan."
+                            "REMINDERS" -> "Inga kommande påminnelser den här veckan."
+                            "WEEK" -> "Inga kommande aktiviteter den här veckan."
                             else -> "Inga aktiviteter den här dagen."
                         }, color = spec.muted, fontSize = 13.sp)
                     }

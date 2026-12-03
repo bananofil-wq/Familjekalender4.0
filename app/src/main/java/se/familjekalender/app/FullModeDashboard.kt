@@ -44,16 +44,15 @@ internal fun FullModeDashboard(
     onEditEvent: ((SyncEvent) -> Unit)? = null,
 ) {
     var smartPanel by rememberSaveable { mutableStateOf(FullSmartPanel.ASSISTANT) }
-    val today = LocalDate.now()
+    val today by rememberCalendarOverviewToday()
     val weekStart = today.minusDays((today.dayOfWeek.value - 1).toLong())
-    val weekEnd = weekStart.plusDays(6)
-    val todayCount = remember(events, today) { events.count { it.date == today } }
-    val weekCount = remember(events, weekStart) {
-        events.count { !it.date.isBefore(weekStart) && !it.date.isAfter(weekEnd) }
+    val todayCount = remember(events, today) { events.count { it.date == today && !isOverviewReminder(it) } }
+    val weekCount = remember(events, weekStart, today) {
+        events.count { !isOverviewReminder(it) && isUpcomingOverviewDate(it.date, weekStart, today) }
     }
-    val conflicts = remember(events, members) {
+    val conflicts = remember(events, members, today, weekStart) {
         analyzeCalendarConflicts(events, members)
-            .count { !it.date.isBefore(today) && !it.date.isAfter(weekEnd) }
+            .count { isUpcomingOverviewDate(it.date, weekStart, today) }
     }
 
     Column(

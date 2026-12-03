@@ -739,12 +739,13 @@ internal fun WeekOverviewCard(
     events: List<SyncEvent>,
     members: List<SyncMember>,
 ) {
-    val today = LocalDate.now()
+    val today by rememberCalendarOverviewToday()
     val weekStart = today.minusDays((today.dayOfWeek.value - 1).toLong())
     val locale = Locale("sv", "SE")
     val days =
-        (0L..6L).map { offset ->
-            val date = weekStart.plusDays(offset)
+        (0L..6L).map(weekStart::plusDays)
+            .filter { isUpcomingOverviewDate(it, weekStart, today) }
+            .map { date ->
             val dayEvents = events.filter { it.date == date }.sortedBy { it.time }
             val warnings =
                 (conflictLines(dayEvents, members) +
@@ -1065,7 +1066,7 @@ internal fun WeekOverviewCard(
         }
     }
 
-    selectedWeekDay?.let { day ->
+    selectedWeekDay?.takeUnless { it.date.isBefore(today) }?.let { day ->
         WeekDayDetailPopup(
             day = day,
             members = members,
