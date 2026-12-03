@@ -554,7 +554,27 @@ private fun SyncedApp(
     var familyAiDraft by remember(session.id) { mutableStateOf<FamilyIntelligenceDraft?>(null) }
     var message by remember { mutableStateOf("") }
     var loadedFromNetwork by remember(session.id) { mutableStateOf(false) }
-    val deviceMemberId = remember { appPrefs.getString("device_member_id", null) }
+    var deviceMemberId by remember(session.id) { mutableStateOf(appPrefs.getString("device_member_id", null)) }
+    DisposableEffect(appPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "device_member_id") deviceMemberId = prefs.getString("device_member_id", null)
+        }
+        appPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { appPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    var calendarChanges by remember(session.id, deviceMemberId) {
+        mutableStateOf<FamilyCalendarChanges.View?>(null)
+    }
+    var showCalendarChanges by remember(session.id, deviceMemberId) { mutableStateOf(false) }
+    var showHandoffInbox by remember(session.id, deviceMemberId) { mutableStateOf(false) }
+    var handoffDirectEventId by remember(session.id, deviceMemberId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session.id, deviceMemberId) {
+        val identity = deviceMemberId
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { FamilyCalendarChanges.read(context, session.id, identity) }.getOrNull()
+        }
+        if (identity == deviceMemberId && calendarChanges == null) calendarChanges = saved
+    }
 
     // Register a phone-specific encrypted inbox after the user picks their identity.
     // This mailbox is never added to shared events or offline family snapshots.
@@ -591,12 +611,20 @@ private fun SyncedApp(
         runCatching {
             val latestMembers = SupabaseSync.loadMembers(session)
             val latestShopping = SupabaseSync.loadShopping(session)
-            val loadedEvents = SupabaseSync.loadEvents(session)
+            val cloudEvents = SupabaseSync.loadEvents(session, includePending = false)
+            val loadedEvents = (cloudEvents + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
             val latestEvents = RecurringScheduleSync.filterPausedScheduleEvents(session, loadedEvents)
             members = latestMembers
             shopping = latestShopping
             events = latestEvents
             loadedFromNetwork = true
+            val changeIdentity = deviceMemberId
+            val changeView = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    FamilyCalendarChanges.recordAuthoritative(context, session.id, changeIdentity, cloudEvents)
+                }.getOrNull()
+            }
+            if (changeIdentity == deviceMemberId && changeView != null) calendarChanges = changeView
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     FamilyOfflineCache.saveMembers(context, session, latestMembers)
@@ -715,6 +743,23 @@ private fun SyncedApp(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(undoSnackbar) },
+        topBar = {
+            if (selectedTab == 0 && uiLayoutMode != UiLayoutMode.HUGO_CHILD && deviceMemberId != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        showHandoffInbox = true
+                        scope.launch { refresh() }
+                    }) { Text("Ansvar") }
+                    TextButton(onClick = {
+                        showCalendarChanges = true
+                        scope.launch { refresh() }
+                    }) {
+                        val count = calendarChanges?.count ?: 0
+                        Text(if (count > 0) "Vad har ändrats? ($count)" else "Vad har ändrats?")
+                    }
+                }
+            }
+        },
         bottomBar = {
             when (uiLayoutMode) {
                 UiLayoutMode.MINIMAL ->
@@ -798,6 +843,7 @@ private fun SyncedApp(
                                         addEventInitialTitle = ""
                                         showAddEvent = true
                                     },
+                                    onEditEvent = { editEvent = it },
                                     onRefresh = {
                                         refresh()
                                         FamilyCalendarWidget.enqueueRefresh(context)
@@ -827,6 +873,7 @@ private fun SyncedApp(
                                         showAddEvent = true
                                     },
                                     onOpenSettings = { selectedTab = 4 },
+                                    onEditEvent = { editEvent = it },
                                     onRefresh = {
                                         scope.launch { refresh() }
                                     },
@@ -1179,84 +1226,82 @@ private fun SyncedApp(
         )
     }
 
-    editEvent?.let { event ->
-        val matchingSeries =
-            events
-                .filter { candidate ->
-                    candidate.source != "sportadmin" &&
-                            if (event.seriesId != null) {
-                                candidate.seriesId == event.seriesId
-                            } else {
-                                candidate.seriesId == null &&
-                                        candidate.source == event.source &&
-                                        candidate.memberId == event.memberId &&
-                                        candidate.title == event.title &&
-                                        candidate.time == event.time &&
-                                        candidate.endTime == event.endTime
-                            }
+    if (showCalendarChanges && uiLayoutMode != UiLayoutMode.HUGO_CHILD) {
+        FamilyCalendarChangesDialog(
+            view = calendarChanges,
+            members = members,
+            onDismiss = { showCalendarChanges = false },
+            onMarkSeen = { displayed ->
+                val identity = deviceMemberId
+                scope.launch {
+                    val updated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { FamilyCalendarChanges.markSeen(context, session.id, identity, displayed) }.getOrNull()
+                    }
+                    if (identity == deviceMemberId && updated != null) calendarChanges = updated
                 }
-                .sortedWith(compareBy<SyncEvent> { it.date }.thenBy { it.time })
+            },
+        )
+    }
 
+    deviceMemberId?.takeIf { showHandoffInbox && uiLayoutMode != UiLayoutMode.HUGO_CHILD }?.let { identity ->
+        FamilyHandoffInbox(session, identity, events,
+            onDismiss = { showHandoffInbox = false },
+            onOpen = { event ->
+                showHandoffInbox = false
+                selectedDate = event.date
+                handoffDirectEventId = event.id
+                editEvent = event
+            },
+        )
+    }
+
+    editEvent?.let { selected ->
+        val event = events.firstOrNull { it.id == selected.id } ?: selected
         EditEventDialog(
             event = event,
             members = members,
-            hasSeries = matchingSeries.size > 1,
-            onDismiss = { editEvent = null },
+            hasSeries = event.editableSeriesId() != null,
+            actions = if (uiLayoutMode == UiLayoutMode.HUGO_CHILD) null else ({
+                FamilyEventHandoffAction(session, event, members, deviceMemberId, initiallyOpen = handoffDirectEventId == event.id)
+            }),
+            onDismiss = { editEvent = null; handoffDirectEventId = null },
             onSave = { title, date, time, endTime, memberId, entryKind, editScope ->
-                val dayShift = java.time.temporal.ChronoUnit.DAYS.between(event.date, date)
-                val targets = when (editScope) {
-                    SeriesEditScope.THIS -> listOf(event)
-                    SeriesEditScope.THIS_AND_FUTURE ->
-                        matchingSeries.filter { !it.date.isBefore(event.date) }
-                    SeriesEditScope.WHOLE_SERIES -> matchingSeries
-                }.ifEmpty { listOf(event) }
-                val splitSeriesId = when {
-                    event.seriesId == null -> null
-                    editScope == SeriesEditScope.THIS_AND_FUTURE ->
-                        java.util.UUID.randomUUID().toString()
-                    else -> event.seriesId
-                }
-                targets.forEach { target ->
-                    val targetDate = if (editScope == SeriesEditScope.THIS) date
-                        else target.date.plusDays(dayShift)
-                    SupabaseSync.updateEvent(
-                        session, target.id, title, targetDate, time, endTime, memberId,
-                        source = calendarEventSource(entryKind, time.isNotBlank()),
-                    )
-                    when {
-                        event.seriesId == null -> Unit
-                        editScope == SeriesEditScope.THIS ->
-                            SupabaseSync.updateEventSeriesId(session, target.id, null)
-                        editScope == SeriesEditScope.THIS_AND_FUTURE ->
-                            SupabaseSync.updateEventSeriesId(session, target.id, splitSeriesId)
-                        editScope == SeriesEditScope.WHOLE_SERIES -> Unit
-                    }
+                try {
+                    saveCalendarOccurrenceChanges(session, event, editScope, title, date, time, endTime, memberId, entryKind)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    refresh()
+                    FamilyCalendarWidget.enqueueRefresh(context)
+                    throw error
                 }
                 editEvent = null
+                handoffDirectEventId = null
                 selectedDate = date
                 refresh()
                 FamilyCalendarWidget.enqueueRefresh(context)
             },
             onDelete = { deleteScope ->
                 scope.launch {
-                    val targets =
-                        when (deleteScope) {
-                            SeriesEditScope.THIS -> listOf(event)
-                            SeriesEditScope.THIS_AND_FUTURE ->
-                                matchingSeries.filter { !it.date.isBefore(event.date) }
-                            SeriesEditScope.WHOLE_SERIES -> matchingSeries
-                        }
-                    val effectiveTargets = if (targets.isEmpty()) listOf(event) else targets
+                    var effectiveTargets = emptyList<SyncEvent>()
+                    var savedHandoffs = emptyList<Pair<String, EventHandoff>>()
                     runCatching {
-                        deleteCalendarEventsDirect(session, effectiveTargets.map { it.id })
+                        effectiveTargets = loadRecurringEventTargets(session, event, deleteScope)
+                        val ids = effectiveTargets.map { it.id }
+                        savedHandoffs = FamilyEventHandoffStore.snapshot(session, ids)
+                        val deleted = deleteCalendarEventsDirect(session, ids)
+                        check(deleted == effectiveTargets.size) { "Kalendern ändrades under tiden. Kontrollera tillfällena igen." }
                     }
                         .onSuccess {
                             editEvent = null
+                            handoffDirectEventId = null
                             refresh()
                             FamilyCalendarWidget.enqueueRefresh(context)
                             scope.launch {
                                 val response = undoSnackbar.showSnackbar(
-                                    message = if (effectiveTargets.size == 1) {
+                                    message = if (deleteScope == SeriesEditScope.THIS && event.editableSeriesId() != null) {
+                                        "Tillfället hoppades över."
+                                    } else if (effectiveTargets.size == 1) {
                                         "Aktiviteten är borttagen."
                                     } else {
                                         "${effectiveTargets.size} aktiviteter är borttagna."
@@ -1268,6 +1313,15 @@ private fun SyncedApp(
                                 if (response == SnackbarResult.ActionPerformed) {
                                     runCatching {
                                         SupabaseSync.restoreRecentlyDeletedEvents(session, effectiveTargets)
+                                        try {
+                                            FamilyEventHandoffStore.restore(session, savedHandoffs)
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            refresh()
+                                            FamilyCalendarWidget.enqueueRefresh(context)
+                                            error("Aktiviteterna återställdes, men deras tidigare ansvar kunde inte återställas.")
+                                        }
                                     }.onSuccess {
                                         refresh()
                                         FamilyCalendarWidget.enqueueRefresh(context)
@@ -1279,7 +1333,10 @@ private fun SyncedApp(
                             }
                         }
                         .onFailure {
+                            if (it is kotlinx.coroutines.CancellationException) throw it
                             message = "Kunde inte ta bort aktiviteten: ${it.message}"
+                            refresh()
+                            FamilyCalendarWidget.enqueueRefresh(context)
                         }
                 }
             },

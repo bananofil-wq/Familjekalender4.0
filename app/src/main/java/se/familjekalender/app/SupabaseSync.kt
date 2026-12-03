@@ -293,7 +293,7 @@ object SupabaseSync {
             }
         }
 
-    suspend fun loadEvents(session: FamilySession): List<SyncEvent> =
+    suspend fun loadEvents(session: FamilySession, includePending: Boolean = true): List<SyncEvent> =
         withContext(Dispatchers.IO) {
             // Recurring reminders are stored as separate dated rows. The server
             // caps unpaged queries (typically 1,000 rows); ordering oldest-first
@@ -350,7 +350,7 @@ object SupabaseSync {
                     )
                 }
             }.let { cloud ->
-                (cloud + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
+                if (includePending) (cloud + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id } else cloud
             }
         }
 
@@ -466,6 +466,8 @@ object SupabaseSync {
         endTime: String?,
         memberId: String?,
         source: String? = null,
+        detachSeriesId: Boolean = false,
+        expectedSeriesId: String? = null,
     ) =
         withContext(Dispatchers.IO) {
             val noTime = time.isBlank()
@@ -494,13 +496,22 @@ object SupabaseSync {
                 body.put("member_id", JSONObject.NULL)
             else body.put("member_id", memberId)
             if (!source.isNullOrBlank()) body.put("source", source)
-            request(
+            if (detachSeriesId) body.put("series_id", JSONObject.NULL)
+            val seriesMatch = expectedSeriesId?.let {
+                "&series_id=eq.${java.net.URLEncoder.encode(it, StandardCharsets.UTF_8.toString())}"
+            }.orEmpty()
+            val response = request(
                 "PATCH",
-                "/rest/v1/calendar_events?id=eq.$eventId&family_id=eq.${session.id}",
+                "/rest/v1/calendar_events?id=eq.$eventId&family_id=eq.${session.id}$seriesMatch",
                 body,
                 session.code,
-                preferRepresentation = false,
+                preferRepresentation = expectedSeriesId != null,
             )
+            if (expectedSeriesId != null) {
+                check(JSONArray(response).length() == 1) {
+                    "Tillfället finns inte längre i serien. Öppna kalendern igen."
+                }
+            }
         }
 
     suspend fun updateEventSeriesId(

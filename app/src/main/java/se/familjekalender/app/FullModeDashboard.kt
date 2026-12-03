@@ -41,6 +41,7 @@ internal fun FullModeDashboard(
     onAddLaundry: () -> Unit,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
+    onEditEvent: ((SyncEvent) -> Unit)? = null,
 ) {
     var smartPanel by rememberSaveable { mutableStateOf(FullSmartPanel.ASSISTANT) }
     val today = LocalDate.now()
@@ -91,6 +92,7 @@ internal fun FullModeDashboard(
                     onAddLaundry = onAddLaundry,
                     addMenuRequest = addMenuRequest,
                     showSeasonalBackground = false,
+                    onEditEvent = onEditEvent,
                 )
             }
         }
