@@ -5,7 +5,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class FamilyIntelligenceDraft(val title: String, val date: LocalDate)
+internal data class FamilyIntelligenceDraft(val title: String, val date: LocalDate, val start: LocalTime? = null, val end: LocalTime? = null)
 internal data class FamilyIntelligenceReply(val text: String, val draft: FamilyIntelligenceDraft? = null)
 internal data class FamilyIntelligenceReport(
     val activityCount: Int,
@@ -54,7 +54,7 @@ internal object FamilyIntelligenceEngine {
                 val nextStart = time(next.time) ?: return@forEach
                 if (firstEnd <= firstStart) return@forEach
                 val gap = java.time.Duration.between(firstEnd, nextStart).toMinutes()
-                if (gap in 0..29) risks.add("${member.name}: bara $gap min mellan ${first.title} och ${next.title}. Kontrollera restid.")
+                if (gap in 0..29) risks.add("${member.name}: bara $gap min mellan ${first.title} och ${next.title}. Kontrollera om planeringen fungerar.")
             }
         }
         return risks.toList()
@@ -133,9 +133,9 @@ internal object FamilyIntelligenceEngine {
                 else "Möjliga rutiner – kontrollera innan du bokar:\n\n" + patterns.joinToString("\n\n"))
         }
         val report = report(clean, members, today)
-        if ("krock" in q || "restid" in q || "stress" in q)
+        if ("krock" in q || "stress" in q)
             return FamilyIntelligenceReply(report.insights.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
-                ?: "Inga risker upptäcktes de närmaste sju dagarna. Restid och aktiviteter utan sluttid kan inte bedömas säkert.")
+                ?: "Inga risker upptäcktes de närmaste sju dagarna. Aktiviteter utan sluttid kan inte bedömas säkert.")
         if ("ledig" in q || "familjetid" in q)
             return FamilyIntelligenceReply(if (report.quietDays.isEmpty()) "Ingen helt tom dag i den inlästa kalendern de närmaste sju dagarna."
             else "Dagar utan registrerade aktiviteter (inte garanterad ledighet):\n" + report.quietDays.joinToString("\n") { day(it) })

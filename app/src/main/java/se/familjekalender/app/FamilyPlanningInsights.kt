@@ -91,7 +91,7 @@ internal object FamilyPlanningInsights {
                 else -> "möjlig, ingen registrerad krock"
             }
         }
-        return "Förslag för ${date.format(dateFormat)} kl. $start (45 min). Kontrollera restid, arbete och faktisk tillgänglighet. Ingen tilldelas automatiskt.\n\n" + statuses.joinToString("\n")
+        return "Förslag för ${date.format(dateFormat)} kl. $start (45 min). Kontrollera arbete och faktisk tillgänglighet. Ingen tilldelas automatiskt.\n\n" + statuses.joinToString("\n")
     }
 
     internal fun responsibilityQuestion(question: String, events: List<SyncEvent>, members: List<SyncMember>, today: LocalDate): String {

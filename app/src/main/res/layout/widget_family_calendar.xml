@@ -372,6 +372,20 @@
     </LinearLayout>
 
 
+    <TextView
+        android:id="@+id/widget_ai_insight"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:gravity="center"
+        android:textSize="11sp"
+        android:textColor="#FFD9BBFF"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:visibility="gone" />
+
     <!--
         Compatibility tree for widgets that were already placed on the home screen
         before the scrollable ListView update. Android launchers can reapply the

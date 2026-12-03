@@ -551,6 +551,7 @@ private fun SyncedApp(
     var addEventInitialTitle by remember { mutableStateOf("") }
     var assistantAddRequest by remember { mutableIntStateOf(0) }
     var showFamilyIntelligence by remember(session.id) { mutableStateOf(false) }
+    var familyAiDraft by remember(session.id) { mutableStateOf<FamilyIntelligenceDraft?>(null) }
     var message by remember { mutableStateOf("") }
     var loadedFromNetwork by remember(session.id) { mutableStateOf(false) }
     val deviceMemberId = remember { appPrefs.getString("device_member_id", null) }
@@ -1135,7 +1136,45 @@ private fun SyncedApp(
                 selectedDate = draft.date
                 addEventInitialKind = CalendarEntryKind.ACTIVITY
                 addEventInitialTitle = draft.title
+                familyAiDraft = draft
                 showAddEvent = true
+            },
+            onAddGroceries = { approved ->
+                val latest = try {
+                    SupabaseSync.loadShopping(session)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    shopping
+                }
+                val open = latest.filterNot { it.checked }.map { SmartShoppingCatalog.normalized(it.name) }.toMutableSet()
+                var added = 0
+                var failed = 0
+                var skipped = 0
+                approved.map { it.trim() }.filter { it.isNotBlank() && it.length <= 120 }
+                    .distinctBy { SmartShoppingCatalog.normalized(it) }.take(40).forEach { name ->
+                        val key = SmartShoppingCatalog.normalized(name)
+                        if (key in open) {
+                            skipped++
+                        } else {
+                            try {
+                                val done = latest.firstOrNull { it.checked && SmartShoppingCatalog.normalized(it.name) == key }
+                                if (done != null) SupabaseSync.toggleShopping(session, done)
+                                else SupabaseSync.addShopping(session, name, appPrefs.getString("push_device_id", null))
+                                open.add(key)
+                                added++
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                failed++
+                            }
+                        }
+                    }
+                refresh()
+                FamilyCalendarWidget.enqueueRefresh(context)
+                val pending = OfflineMutationQueue.pendingCount(session)
+                "$added varor tillagda · $skipped fanns redan · $failed misslyckades" +
+                    if (pending > 0) ". Ändringar kan vänta på synk." else "."
             },
         )
     }
@@ -1289,12 +1328,14 @@ private fun SyncedApp(
             selectedDate,
             addEventInitialTitle,
             initialKind = addEventInitialKind,
+            initialDraft = familyAiDraft,
             lightStyle = uiLayoutMode == UiLayoutMode.MINIMAL &&
                 cleanVisualTheme == CleanVisualTheme.NORDIC_DAY_PLANNER,
             nordicDarkStyle = uiLayoutMode == UiLayoutMode.MINIMAL &&
                 cleanVisualTheme == CleanVisualTheme.NORDIC_DAY_PLANNER_DARK,
             onDismiss = {
                 showAddEvent = false
+                familyAiDraft = null
                 addEventInitialKind = CalendarEntryKind.ACTIVITY
             }) { title,
                                         startTime,
@@ -1357,6 +1398,7 @@ private fun SyncedApp(
             refresh()
             FamilyCalendarWidget.enqueueRefresh(context)
             showAddEvent = false
+            familyAiDraft = null
             addEventInitialKind = CalendarEntryKind.ACTIVITY
             val pending = OfflineMutationQueue.pendingCount(session)
             if (pending > 0) {
@@ -3908,6 +3950,7 @@ private fun AddEventDialog(
     selectedDate: LocalDate,
     initialTitle: String = "",
     initialKind: CalendarEntryKind = CalendarEntryKind.ACTIVITY,
+    initialDraft: FamilyIntelligenceDraft? = null,
     lightStyle: Boolean = false,
     nordicDarkStyle: Boolean = false,
     onDismiss: () -> Unit,
@@ -3956,9 +3999,9 @@ private fun AddEventDialog(
     val saveScope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
-    var hasTime by remember(initialKind) { mutableStateOf(initialKind != CalendarEntryKind.REMINDER) }
-    var startTime by remember { mutableStateOf<LocalTime?>(LocalTime.of(9, 0)) }
-    var endTime by remember { mutableStateOf<LocalTime?>(LocalTime.of(10, 0)) }
+    var hasTime by remember(initialKind, initialDraft) { mutableStateOf(if (initialDraft != null) initialDraft.start != null else initialKind != CalendarEntryKind.REMINDER) }
+    var startTime by remember(initialDraft) { mutableStateOf<LocalTime?>(if (initialDraft != null) initialDraft.start else LocalTime.of(9, 0)) }
+    var endTime by remember(initialDraft) { mutableStateOf<LocalTime?>(if (initialDraft != null) initialDraft.end else LocalTime.of(10, 0)) }
     var showStartTimePicker by remember { mutableStateOf(false) }
     var showEndTimePicker by remember { mutableStateOf(false) }
     var memberId by remember { mutableStateOf<String?>(members.firstOrNull()?.id) }

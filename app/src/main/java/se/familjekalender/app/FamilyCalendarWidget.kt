@@ -325,6 +325,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
 
             bindActions(context, views, appWidgetId)
             showWeeklyReminders(context, appWidgetId, views, prefs, today)
+            val aiHint = FamilyWidgetIntelligence.cachedHint(context, appWidgetId, today)
+            views.setTextViewText(R.id.widget_ai_insight, aiHint.orEmpty())
+            views.setViewVisibility(R.id.widget_ai_insight, if (aiHint == null) View.GONE else View.VISIBLE)
             WidgetThemeColors.apply(context, views)
             views.setViewVisibility(
                 R.id.widget_quick_add,

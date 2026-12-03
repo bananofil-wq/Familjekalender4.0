@@ -81,6 +81,7 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation("net.sf.biweekly:biweekly:0.6.8")
     implementation("com.onesignal:OneSignal:[5.6.1, 5.9.99]")

@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.provider.Settings
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun FamilyIntelligenceDialog(
@@ -28,6 +29,7 @@ internal fun FamilyIntelligenceDialog(
     deviceMemberId: String? = null,
     onDismiss: () -> Unit,
     onDraft: (FamilyIntelligenceDraft) -> Unit,
+    onAddGroceries: suspend (List<String>) -> String,
 ) {
     val today by produceState(LocalDate.now()) {
         while (true) {
@@ -38,6 +40,11 @@ internal fun FamilyIntelligenceDialog(
     val report = remember(events, members, today) { FamilyIntelligenceEngine.report(events, members, today) }
     val context = LocalContext.current
     var morningEnabled by remember { mutableStateOf(FamilyMorningBrief.enabled(context)) }
+    var widgetAiEnabled by remember { mutableStateOf(FamilyWidgetIntelligence.enabled(context)) }
+    val mealScope = rememberCoroutineScope()
+    var groceryPreview by remember { mutableStateOf<List<String>?>(null) }
+    var groceryBusy by remember { mutableStateOf(false) }
+    var groceryStatus by remember { mutableStateOf("") }
     var question by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     var voiceMessage by remember { mutableStateOf("") }
@@ -75,7 +82,7 @@ internal fun FamilyIntelligenceDialog(
                         Text("Kommande 7 dagar", style = MaterialTheme.typography.titleMedium)
                         Text("${report.activityCount} aktiviteter · ${report.conflictCount} upptäckta krockar")
                         Text("${report.quietDays.size} dagar utan registrerade aktiviteter")
-                        Text("Inga privata påminnelser läses. Restid kontrolleras inte mot karta.",
+                        Text("Inga privata påminnelser läses. Krockanalysen utgår från kalenderns tider.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -103,6 +110,22 @@ internal fun FamilyIntelligenceDialog(
                         }
                     }
                 }
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("AI-insikter i widgeten", style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Visa tips längst ner", modifier = Modifier.weight(1f))
+                            Switch(checked = widgetAiEnabled, enabled = FamilyWidgetIntelligence.available(context),
+                                onCheckedChange = {
+                                    FamilyWidgetIntelligence.setEnabled(context, it)
+                                    widgetAiEnabled = it
+                                })
+                        }
+                        Text("Frivillig rad med generella packnings- och planeringstips från sparade aktiviteter. Din vanliga widget behåller sitt utseende när raden är avstängd.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                FamilyDocumentScan(onDraft = onDraft)
                 Text("Smarta insikter", style = MaterialTheme.typography.titleMedium)
                 if (report.insights.isEmpty()) Text("Inga automatiska insikter utifrån inlästa uppgifter.")
                 report.insights.take(12).forEach { insight ->
@@ -153,6 +176,16 @@ internal fun FamilyIntelligenceDialog(
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(submitted, style = MaterialTheme.typography.titleSmall)
                             Text(it.text)
+                            if (submitted.contains("veckomeny", true) || submitted.contains("middag", true) || submitted.contains("matplan", true)) {
+                                OutlinedButton(onClick = {
+                                    val existing = shopping.filterNot { item -> item.checked }
+                                        .map { item -> SmartShoppingCatalog.normalized(item.name) }.toSet()
+                                    groceryPreview = FamilyPlanningInsights.menu(events, today).flatMap { meal -> meal.ingredients }
+                                        .distinctBy { name -> SmartShoppingCatalog.normalized(name) }
+                                        .filterNot { name -> SmartShoppingCatalog.normalized(name) in existing }
+                                    groceryStatus = ""
+                                }, enabled = !groceryBusy, modifier = Modifier.fillMaxWidth()) { Text("Granska inköp till veckomenyn") }
+                            }
                             it.draft?.let { draft ->
                                 Button(onClick = { onDraft(draft) }, modifier = Modifier.fillMaxWidth()) {
                                     Text("Granska i kalendern")
@@ -161,6 +194,38 @@ internal fun FamilyIntelligenceDialog(
                         }
                     }
                 }
+                groceryPreview?.let { proposed ->
+                    var selected by remember(proposed) { mutableStateOf(proposed.toSet()) }
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Inköp från veckomenyn", style = MaterialTheme.typography.titleMedium)
+                            Text("Bocka ur det som redan finns hemma. Mängder behöver du välja själv.")
+                            if (proposed.isEmpty()) Text("Alla föreslagna ingredienser finns redan i inköpslistan.")
+                            proposed.forEach { name ->
+                                Row {
+                                    Checkbox(checked = name in selected, enabled = !groceryBusy,
+                                        onCheckedChange = { checked ->
+                                            selected = if (checked) selected + name else selected - name
+                                        })
+                                    Text(name, Modifier.padding(top = 12.dp))
+                                }
+                            }
+                            Button(enabled = selected.isNotEmpty() && !groceryBusy, modifier = Modifier.fillMaxWidth(), onClick = {
+                                groceryBusy = true
+                                val approved = proposed.filter { it in selected }
+                                mealScope.launch {
+                                    try {
+                                        groceryStatus = onAddGroceries(approved)
+                                        groceryPreview = null
+                                    } finally { groceryBusy = false }
+                                }
+                            }) { Text("Lägg till valda inköp") }
+                            TextButton(enabled = !groceryBusy, onClick = { groceryPreview = null }) { Text("Avbryt") }
+                        }
+                    }
+                }
+                if (groceryStatus.isNotBlank()) Text(groceryStatus)
+                FamilyLanguageAssistant(question = submitted.ifBlank { question }, localAnswer = reply?.text)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Stäng") } },

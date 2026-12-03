@@ -323,6 +323,20 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+    <TextView
+        android:id="@+id/widget_ai_insight"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:gravity="center"
+        android:textSize="11sp"
+        android:textColor="#FFD9BBFF"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:visibility="gone" />
+
         <!-- Old view IDs must remain for RemoteViews compatibility, but cannot
              contribute height or overlap the three visible premium rows. -->
         <LinearLayout
