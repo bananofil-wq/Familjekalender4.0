@@ -5,7 +5,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class FamilyIntelligenceDraft(val title: String, val date: LocalDate)
+internal data class FamilyIntelligenceDraft(val title: String, val date: LocalDate, val start: LocalTime? = null, val end: LocalTime? = null)
 internal data class FamilyIntelligenceReply(val text: String, val draft: FamilyIntelligenceDraft? = null)
 internal data class FamilyIntelligenceReport(
     val activityCount: Int,
