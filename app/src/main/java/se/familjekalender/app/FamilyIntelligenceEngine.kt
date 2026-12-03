@@ -108,7 +108,7 @@ internal object FamilyIntelligenceEngine {
     }
 
     internal fun answer(question: String, events: List<SyncEvent>, members: List<SyncMember>,
-                        shopping: List<SyncShoppingItem>, today: LocalDate): FamilyIntelligenceReply {
+                        shopping: List<SyncShoppingItem>, today: LocalDate, deviceMemberId: String? = null): FamilyIntelligenceReply {
         val q = question.trim().lowercase(locale)
         val clean = shared(events)
         draft(question, today)?.let {
@@ -119,6 +119,17 @@ internal object FamilyIntelligenceEngine {
         if ("inköp" in q || "handla" in q || "inköpslista" in q) {
             val items = shopping.filterNot { it.checked }.map { it.name }
             return FamilyIntelligenceReply(if (items.isEmpty()) "Inga oavklarade inköp i den inlästa listan." else items.joinToString("\n") { "• $it" })
+        }
+        if ("dagsrapport" in q || "morgonrapport" in q || "min dag" == q) {
+            val person = members.firstOrNull { it.id == deviceMemberId && it.id != ALL_FAMILY_MEMBER_ID }
+            return FamilyIntelligenceReply(FamilyPlanningInsights.dailyReport(clean, person, today))
+        }
+        if ("veckomeny" in q || "middag" in q || "matplan" in q)
+            return FamilyIntelligenceReply(FamilyPlanningInsights.menuText(clean, today))
+        if ("rutin" in q || "vanor" in q) {
+            val patterns = FamilyPlanningInsights.routineSuggestions(clean, members, today)
+            return FamilyIntelligenceReply(if (patterns.isEmpty()) "Inga saknade veckorutiner upptäcktes i den inlästa historiken. Minst tre registrerade tillfällen behövs."
+                else "Möjliga rutiner – kontrollera innan du bokar:\n\n" + patterns.joinToString("\n\n"))
         }
         val report = report(clean, members, today)
         if ("krock" in q || "restid" in q || "stress" in q)
@@ -134,7 +145,7 @@ internal object FamilyIntelligenceEngine {
             "imorgon" in q || "i morgon" in q -> listOf(today.plusDays(1))
             "idag" in q || "i dag" in q -> listOf(today)
             "vecka" in q || "sju dagar" in q -> (0L..6L).map { today.plusDays(it) }
-            else -> return FamilyIntelligenceReply("Jag kan visa dagens och morgondagens schema, de närmaste sju dagarna, krockrisker, inköp, tomma dagar och packningsförslag. Prova en av snabbfrågorna.")
+            else -> return FamilyIntelligenceReply("Jag kan visa dagens och morgondagens schema, de närmaste sju dagarna, krockrisker, inköp, tomma dagar, packningsförslag, dagsrapport, rutiner och veckomeny. Prova en av snabbfrågorna.")
         }
         val lines = dates.map { date ->
             val rows = clean.filter { overlapsDay(it, date) && (!isReminder(it) || it.date == date) }.sortedBy { it.time }
