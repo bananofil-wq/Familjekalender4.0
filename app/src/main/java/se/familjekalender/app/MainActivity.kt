@@ -1139,6 +1139,43 @@ private fun SyncedApp(
                 familyAiDraft = draft
                 showAddEvent = true
             },
+            onAddGroceries = { approved ->
+                val latest = try {
+                    SupabaseSync.loadShopping(session)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    shopping
+                }
+                val open = latest.filterNot { it.checked }.map { SmartShoppingCatalog.normalized(it.name) }.toMutableSet()
+                var added = 0
+                var failed = 0
+                var skipped = 0
+                approved.map { it.trim() }.filter { it.isNotBlank() && it.length <= 120 }
+                    .distinctBy { SmartShoppingCatalog.normalized(it) }.take(40).forEach { name ->
+                        val key = SmartShoppingCatalog.normalized(name)
+                        if (key in open) {
+                            skipped++
+                        } else {
+                            try {
+                                val done = latest.firstOrNull { it.checked && SmartShoppingCatalog.normalized(it.name) == key }
+                                if (done != null) SupabaseSync.toggleShopping(session, done)
+                                else SupabaseSync.addShopping(session, name, appPrefs.getString("push_device_id", null))
+                                open.add(key)
+                                added++
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                failed++
+                            }
+                        }
+                    }
+                refresh()
+                FamilyCalendarWidget.enqueueRefresh(context)
+                val pending = OfflineMutationQueue.pendingCount(session)
+                "$added varor tillagda · $skipped fanns redan · $failed misslyckades" +
+                    if (pending > 0) ". Ändringar kan vänta på synk." else "."
+            },
         )
     }
 
