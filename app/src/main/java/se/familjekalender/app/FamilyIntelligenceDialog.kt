@@ -82,7 +82,7 @@ internal fun FamilyIntelligenceDialog(
                         Text("Kommande 7 dagar", style = MaterialTheme.typography.titleMedium)
                         Text("${report.activityCount} aktiviteter · ${report.conflictCount} upptäckta krockar")
                         Text("${report.quietDays.size} dagar utan registrerade aktiviteter")
-                        Text("Inga privata påminnelser läses. Restid kontrolleras inte mot karta.",
+                        Text("Inga privata påminnelser läses. Krockanalysen utgår från kalenderns tider.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -199,7 +199,7 @@ internal fun FamilyIntelligenceDialog(
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Inköp från veckomenyn", style = MaterialTheme.typography.titleMedium)
-                            Text("Bocka ur det som redan finns hemma. Inga mängder eller priser har beräknats.")
+                            Text("Bocka ur det som redan finns hemma. Mängder behöver du välja själv.")
                             if (proposed.isEmpty()) Text("Alla föreslagna ingredienser finns redan i inköpslistan.")
                             proposed.forEach { name ->
                                 Row {
