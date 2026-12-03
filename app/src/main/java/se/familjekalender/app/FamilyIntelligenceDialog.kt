@@ -1,10 +1,16 @@
 package se.familjekalender.app
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,6 +23,7 @@ internal fun FamilyIntelligenceDialog(
     members: List<SyncMember>,
     shopping: List<SyncShoppingItem>,
     loadedFromNetwork: Boolean,
+    deviceMemberId: String? = null,
     onDismiss: () -> Unit,
     onDraft: (FamilyIntelligenceDraft) -> Unit,
 ) {
@@ -29,9 +36,20 @@ internal fun FamilyIntelligenceDialog(
     val report = remember(events, members, today) { FamilyIntelligenceEngine.report(events, members, today) }
     var question by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
-    val reply = remember(submitted, events, members, shopping, today) {
+    var voiceMessage by remember { mutableStateOf("") }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val recognized = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+            if (recognized != null) {
+                question = recognized.take(300)
+                voiceMessage = "Kontrollera texten och tryck på Fråga."
+            } else voiceMessage = "Inget tal kunde tolkas. Försök igen eller skriv frågan."
+        }
+    }
+    val reply = remember(submitted, events, members, shopping, today, deviceMemberId) {
         submitted.takeIf { it.isNotBlank() }?.let {
-            FamilyIntelligenceEngine.answer(it, events, members, shopping, today)
+            FamilyIntelligenceEngine.answer(it, events, members, shopping, today, deviceMemberId)
         }
     }
     AlertDialog(
@@ -43,7 +61,7 @@ internal fun FamilyIntelligenceDialog(
                 Modifier.fillMaxWidth().heightIn(max = 510.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Lokal familjeassistent · regelbaserad första version",
+                Text("Lokal familjeassistent · smart planering",
                     style = MaterialTheme.typography.labelMedium)
                 Text(if (loadedFromNetwork) "Utgår från inlästa familjeuppgifter. Kalendern kan sakna aktiviteter."
                     else "Utgår från senast sparade uppgifter, om de finns. Informationen kan vara ofullständig.",
@@ -68,7 +86,7 @@ internal fun FamilyIntelligenceDialog(
                 Text("Fråga familjeassistenten", style = MaterialTheme.typography.titleMedium)
                 listOf("Vad händer idag?", "Vad händer imorgon?", "Hur ser veckan ut?",
                     "Finns det krockrisker?", "Vad behöver vi förbereda?", "När finns familjetid?",
-                    "Vad behöver vi handla?").forEach { prompt ->
+                    "Vad behöver vi handla?", "Min dagsrapport", "Föreslå veckomeny", "Upptäck rutiner").forEach { prompt ->
                     OutlinedButton(onClick = { submitted = prompt }, modifier = Modifier.fillMaxWidth()) {
                         Text(prompt)
                     }
@@ -80,8 +98,28 @@ internal fun FamilyIntelligenceDialog(
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
                 )
-                Button(onClick = { submitted = question.trim() }, enabled = question.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()) { Text("Fråga") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        voiceMessage = ""
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "sv-SE")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fråga Familje-AI")
+                        }
+                        runCatching { voiceLauncher.launch(intent) }.onFailure {
+                            voiceMessage = "Röstinmatning saknas på enheten. Skriv frågan i stället."
+                        }
+                    }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Mic, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Prata")
+                    }
+                    Button(onClick = { submitted = question.trim() }, enabled = question.isNotBlank(),
+                        modifier = Modifier.weight(1f)) { Text("Fråga") }
+                }
+                Text("Röstinmatning använder telefonens taligenkänning, som kan behöva internet. Texten skickas inte automatiskt.",
+                    style = MaterialTheme.typography.bodySmall)
+                if (voiceMessage.isNotBlank()) Text(voiceMessage, style = MaterialTheme.typography.bodySmall)
                 reply?.let {
                     ElevatedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
