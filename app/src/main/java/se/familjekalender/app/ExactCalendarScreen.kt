@@ -54,12 +54,6 @@ private data class WorkRotationWeekDraft(
     val dayTimes: Map<Int, Pair<String, String>> = weekdays.associateWith { startTime to endTime },
 )
 
-internal enum class SeriesEditScope {
-    THIS,
-    THIS_AND_FUTURE,
-    WHOLE_SERIES,
-}
-
 private data class MaterialTimePickerRequest(
     val initialHour: Int,
     val initialMinute: Int,
@@ -114,6 +108,7 @@ internal fun ExactCalendarScreen(
     onAddLaundry: () -> Unit,
     addMenuRequest: Int = 0,
     showSeasonalBackground: Boolean = true,
+    onEditEvent: ((SyncEvent) -> Unit)? = null,
 ) {
     var month by remember { mutableStateOf(YearMonth.from(selectedDate)) }
     var showAddMenu by remember { mutableStateOf(false) }
@@ -408,7 +403,7 @@ internal fun ExactCalendarScreen(
             },
             onEdit = { event ->
                 dayPopupDate = null
-                editEvent = event
+                if (onEditEvent == null) editEvent = event else onEditEvent(event)
             },
             onDelete = { event ->
                 val session = currentFamilySession(context)
@@ -440,84 +435,44 @@ internal fun ExactCalendarScreen(
     }
 
     editEvent?.let { event ->
-        val matchingSeries =
-            events
-                .filter { candidate ->
-                    candidate.source != "sportadmin" &&
-                            if (event.seriesId != null) {
-                                candidate.seriesId == event.seriesId
-                            } else {
-                                candidate.seriesId == null &&
-                                        candidate.source == event.source &&
-                                        candidate.memberId == event.memberId &&
-                                        candidate.title == event.title &&
-                                        candidate.time == event.time &&
-                                        candidate.endTime == event.endTime
-                            }
-                }
-                .sortedWith(compareBy<SyncEvent> { it.date }.thenBy { it.time })
+        var deletionError by remember(event.id) { mutableStateOf<String?>(null) }
         EditEventDialog(
             event = event,
             members = members,
-            hasSeries = matchingSeries.size > 1,
+            hasSeries = event.editableSeriesId() != null,
             onDismiss = { editEvent = null },
             onSave = { title, date, time, endTime, memberId, entryKind, editScope ->
                 val session = currentFamilySession(context)
                     ?: throw IllegalStateException("Ingen familj är ansluten")
-                val dayShift = java.time.temporal.ChronoUnit.DAYS.between(event.date, date)
-                val targets = when (editScope) {
-                    SeriesEditScope.THIS -> listOf(event)
-                    SeriesEditScope.THIS_AND_FUTURE ->
-                        matchingSeries.filter { !it.date.isBefore(event.date) }
-                    SeriesEditScope.WHOLE_SERIES -> matchingSeries
-                }.ifEmpty { listOf(event) }
-                val splitSeriesId = when {
-                    event.seriesId == null -> null
-                    editScope == SeriesEditScope.THIS_AND_FUTURE ->
-                        java.util.UUID.randomUUID().toString()
-                    else -> event.seriesId
-                }
-                targets.forEach { target ->
-                    val targetDate = if (editScope == SeriesEditScope.THIS) date
-                        else target.date.plusDays(dayShift)
-                    SupabaseSync.updateEvent(
-                        session, target.id, title, targetDate, time, endTime, memberId,
-                        source = calendarEventSource(entryKind, time.isNotBlank()),
-                    )
-                    when {
-                        event.seriesId == null -> Unit
-                        editScope == SeriesEditScope.THIS ->
-                            SupabaseSync.updateEventSeriesId(session, target.id, null)
-                        editScope == SeriesEditScope.THIS_AND_FUTURE ->
-                            SupabaseSync.updateEventSeriesId(session, target.id, splitSeriesId)
-                        editScope == SeriesEditScope.WHOLE_SERIES -> Unit
-                    }
-                }
+                saveCalendarOccurrenceChanges(
+                    session, event, editScope, title, date, time, endTime, memberId, entryKind,
+                )
                 editEvent = null
                 onSelect(date)
-                refreshActivity()
                 FamilyCalendarWidget.enqueueRefresh(context)
+                refreshActivity()
             },
             onDelete = { deleteScope ->
                 val session = currentFamilySession(context)
                 if (session != null) {
                     scope.launch {
-                        val targets =
-                            when (deleteScope) {
-                                SeriesEditScope.THIS -> listOf(event)
-                                SeriesEditScope.THIS_AND_FUTURE ->
-                                    matchingSeries.filter { !it.date.isBefore(event.date) }
-                                SeriesEditScope.WHOLE_SERIES -> matchingSeries
-                            }
-                        val effectiveTargets = if (targets.isEmpty()) listOf(event) else targets
-                        runCatching {
-                            deleteCalendarEventsDirect(session, effectiveTargets.map { it.id })
-                        }.onSuccess {
+                        try {
+                            val targets = loadRecurringEventTargets(session, event, deleteScope)
+                            val count = deleteCalendarEventsDirect(session, targets.map { it.id })
+                            check(count > 0) { "Tillfället finns inte längre i kalendern." }
                             editEvent = null
+                            FamilyCalendarWidget.enqueueRefresh(context)
                             refreshActivity()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            deletionError = "Kunde inte uppdatera kalendern. Kontrollera anslutningen och försök igen."
                         }
                     }
                 }
+            },
+            actions = {
+                deletionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             },
         )
     }
@@ -849,6 +804,7 @@ internal fun EditEventDialog(
     onDismiss: () -> Unit,
     onSave: suspend (String, LocalDate, String, String?, String?, CalendarEntryKind, SeriesEditScope) -> Unit,
     onDelete: (SeriesEditScope) -> Unit,
+    actions: @Composable (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val birthday = isBirthdayEvent(event)
@@ -876,6 +832,7 @@ internal fun EditEventDialog(
     var editScope by remember(event.id) { mutableStateOf(SeriesEditScope.THIS) }
     var timePickerRequest by remember(event.id) { mutableStateOf<MaterialTimePickerRequest?>(null) }
     var showDeleteConfirm by remember(event.id) { mutableStateOf(false) }
+    var showSkipConfirm by remember(event.id) { mutableStateOf(false) }
     val saveScope = rememberCoroutineScope()
     var isSaving by remember(event.id) { mutableStateOf(false) }
     var saveError by remember(event.id) { mutableStateOf<String?>(null) }
@@ -949,6 +906,8 @@ internal fun EditEventDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                FamilyEventShareAction(event)
+                actions?.invoke()
                 if (!canModify) {
                     Surface(
                         color = Color(0xFFFFB86B).copy(alpha = .10f),
@@ -1195,9 +1154,9 @@ internal fun EditEventDialog(
                             fontWeight = FontWeight.Bold,
                         )
                         listOf(
-                            SeriesEditScope.THIS to "Bara denna",
-                            SeriesEditScope.THIS_AND_FUTURE to "Denna och framåt",
-                            SeriesEditScope.WHOLE_SERIES to "Hela serien",
+                            SeriesEditScope.THIS to "Bara det här tillfället",
+                            SeriesEditScope.THIS_AND_FUTURE to "Det här och kommande tillfällen",
+                            SeriesEditScope.WHOLE_SERIES to "Hela serien, även tidigare tillfällen",
                         ).forEach { (scopeOption, label) ->
                             val selected = editScope == scopeOption
                             Surface(
@@ -1230,8 +1189,18 @@ internal fun EditEventDialog(
                     }
 
                     HorizontalDivider(color = Color.White.copy(alpha = .07f))
+                    if (hasSeries) {
+                        OutlinedButton(
+                            onClick = { showSkipConfirm = true },
+                            enabled = !isSaving,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Hoppa över tillfället")
+                        }
+                    }
                     OutlinedButton(
                         onClick = { showDeleteConfirm = true },
+                        enabled = !isSaving,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors =
@@ -1313,6 +1282,24 @@ internal fun EditEventDialog(
             }
         },
     )
+
+    if (showSkipConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSkipConfirm = false },
+            containerColor = panelColor,
+            title = { Text("Hoppa över det här tillfället?") },
+            text = { Text("Bara det valda tillfället tas bort. Resten av serien ligger kvar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSkipConfirm = false
+                    onDelete(SeriesEditScope.THIS)
+                }) { Text("Hoppa över") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSkipConfirm = false }) { Text("Avbryt") }
+            },
+        )
+    }
 
     if (showDeleteConfirm) {
         AlertDialog(

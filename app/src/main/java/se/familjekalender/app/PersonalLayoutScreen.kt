@@ -299,6 +299,7 @@ fun PersonalCalendarScreen(
     themeMode: ThemeMode,
     onAdd: () -> Unit,
     onRefresh: suspend () -> Unit,
+    onEditEvent: ((SyncEvent) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var modules by
@@ -463,6 +464,7 @@ fun PersonalCalendarScreen(
                                         onAdd = onAdd,
                                         onAddLaundry = onAdd,
                                         addMenuRequest = 0,
+                                        onEditEvent = onEditEvent,
                                     )
                                 }
 
