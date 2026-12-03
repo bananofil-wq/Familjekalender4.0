@@ -550,6 +550,7 @@ private fun SyncedApp(
 
     var addEventInitialTitle by remember { mutableStateOf("") }
     var assistantAddRequest by remember { mutableIntStateOf(0) }
+    var showFamilyIntelligence by remember(session.id) { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var loadedFromNetwork by remember(session.id) { mutableStateOf(false) }
     val deviceMemberId = remember { appPrefs.getString("device_member_id", null) }
@@ -1059,6 +1060,16 @@ private fun SyncedApp(
 
                             4 ->
                                 SettingsReadabilityTheme {
+                                if (uiLayoutMode != UiLayoutMode.HUGO_CHILD) {
+                                    OutlinedButton(
+                                        onClick = { showFamilyIntelligence = true },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                                        Text(" Familje-AI")
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                }
                                 SettingsScreen(
                                     session,
                                     members.filter { it.id != ALL_FAMILY_MEMBER_ID },
@@ -1109,6 +1120,24 @@ private fun SyncedApp(
     }
 
     AutomaticUpdateNotice()
+
+    if (showFamilyIntelligence && uiLayoutMode != UiLayoutMode.HUGO_CHILD) {
+        FamilyIntelligenceDialog(
+            events = events,
+            members = members,
+            shopping = shopping,
+            loadedFromNetwork = loadedFromNetwork,
+            onDismiss = { showFamilyIntelligence = false },
+            onDraft = { draft ->
+                showFamilyIntelligence = false
+                selectedTab = 0
+                selectedDate = draft.date
+                addEventInitialKind = CalendarEntryKind.ACTIVITY
+                addEventInitialTitle = draft.title
+                showAddEvent = true
+            },
+        )
+    }
 
     editEvent?.let { event ->
         val matchingSeries =
