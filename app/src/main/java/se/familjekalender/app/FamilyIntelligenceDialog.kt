@@ -178,6 +178,7 @@ internal fun FamilyIntelligenceDialog(
                         }
                     }
                 }
+                FamilyLanguageAssistant(question = submitted.ifBlank { question }, localAnswer = reply?.text)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Stäng") } },
