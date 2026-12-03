@@ -61,6 +61,7 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                 val events = async { fetchSafely("aktiviteter") { SupabaseSync.loadEvents(session) } }
                 val members = async { fetchSafely("familjemedlemmar") { SupabaseSync.loadMembers(session) } }
                 val shopping = async { fetchSafely("inköp") { SupabaseSync.loadShopping(session) } }
+                val handoffs = async { fetchSafely("hämtansvar") { FamilyHandoffLabels.load(session) } }
                 val todos = async {
                     fetchSafely("To-Do") { withContext(Dispatchers.IO) { TodoSync.load(session) } }
                 }
@@ -78,6 +79,7 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                     members = members.await(),
                     shopping = shopping.await(),
                     todos = todos.await(),
+                    handoffs = handoffs.await(),
                 )
                 privateInbox.await()
                 result
@@ -108,19 +110,23 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                 runCatching { FamilyOfflineCache.saveTodo(applicationContext, session, it) }
             }
 
-            // Keep all activities from this week, even when they have already finished.
+            // Keep dated rows in the cache for the reminders footer, tomorrow's
+            // preview and the offline clock transition without fetching again.
+            val cacheFrom = weekStart.minusDays(1)
             val upcomingEvents = events?.filter { event ->
-                (!event.date.isBefore(weekStart) && !event.date.isAfter(cacheUntil)) ||
+                event.date in cacheFrom..cacheUntil ||
                     (isPermanentReminderSource(event.source) && !event.date.isAfter(cacheUntil))
             }?.sortedWith(
                 compareBy<SyncEvent> { it.date }
                     .thenBy { parseMinute(it.time) ?: Int.MAX_VALUE }
                     .thenBy { it.title }
             )
+            val handoffs = loaded.handoffs.value.orEmpty()
+            val handoffNames = members.mapValues { it.value.name }
             val refreshedRows = upcomingEvents?.let { matching ->
                 JSONArray().apply {
                     matching.groupBy { it.date }.forEach { (date, dayEvents) ->
-                        appendEvents(dayEvents, date, members)
+                        appendEvents(dayEvents, date, members, handoffs, handoffNames)
                     }
                 }
             }
@@ -203,8 +209,9 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                 manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_event_list)
             }
 
+            WidgetAgendaRefresh.schedule(applicationContext)
             if (loaded.events.failed || loaded.members.failed || loaded.shopping.failed ||
-                loaded.todos.failed
+                loaded.todos.failed || loaded.handoffs.failed
             ) Result.retry() else Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -240,12 +247,15 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
         val members: FetchResult<List<SyncMember>>,
         val shopping: FetchResult<List<SyncShoppingItem>>,
         val todos: FetchResult<List<SyncTodoItem>>,
+        val handoffs: FetchResult<Map<String, List<EventHandoff>>>,
     )
 
     private fun JSONArray.appendEvents(
         events: List<SyncEvent>,
         date: LocalDate,
         members: Map<String, SyncMember>,
+        handoffs: Map<String, List<EventHandoff>>,
+        handoffNames: Map<String, String>,
     ) {
         events.forEach { event ->
             val memberKey = event.memberId ?: ALL_FAMILY_MEMBER_ID
@@ -273,6 +283,8 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                     .put("birthday", birthday)
                     .put("color", members[memberKey]?.colorArgb?.toInt() ?: 0xFF69B9F4.toInt())
                     .put("time", timeTextOrNull(event).orEmpty())
+                    .put("endDate", event.endDate?.toString().orEmpty())
+                    .put("pickup", widgetConfirmedPickup(event, handoffs[event.id].orEmpty(), handoffNames).orEmpty())
             )
         }
     }

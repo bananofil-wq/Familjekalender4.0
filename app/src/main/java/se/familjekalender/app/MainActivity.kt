@@ -1298,7 +1298,10 @@ private fun SyncedApp(
                 FamilyEventHandoffAction(
                     session, event, members, deviceMemberId,
                     initiallyOpen = handoffDirectEventId == event.id,
-                    onHandoffsChanged = { scope.launch { refreshHandoffLabels() } },
+                    onHandoffsChanged = {
+                        scope.launch { refreshHandoffLabels() }
+                        FamilyCalendarWidget.enqueueRefresh(context)
+                    },
                 )
             }),
             onDismiss = { editEvent = null; handoffDirectEventId = null },

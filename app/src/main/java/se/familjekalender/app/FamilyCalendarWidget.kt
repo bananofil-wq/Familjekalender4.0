@@ -41,6 +41,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_event_list)
         }
         schedulePeriodicRefresh(context)
+        WidgetAgendaRefresh.schedule(context)
         enqueueRefresh(context)
     }
 
@@ -53,6 +54,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_WORK_NAME)
+        WidgetAgendaRefresh.cancel(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -65,11 +67,13 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 // immediately from the widget, without waiting for network sync.
                 // Events remain in storage and in the calendar history.
                 refreshAllWidgetsFromCache(context)
+                WidgetAgendaRefresh.schedule(context)
             }
 
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 refreshAllWidgetsFromCache(context)
                 schedulePeriodicRefresh(context)
+                WidgetAgendaRefresh.schedule(context)
                 enqueueRefresh(context)
             }
 
@@ -238,27 +242,24 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             val savedDate = values?.optString("date").orEmpty()
             val summaryStatus = if (savedDate.isEmpty() || savedDate == today.toString())
                 values?.optString("status") else null
-            // Count exactly the same today's non-reminder rows as the ListView.
-            // A partial network refresh must never replace this short heading
-            // with a multi-line diagnostic. Keep refresh failures in the worker logs.
-            val cachedCount = prefs.getString(cachedRowsPrefKey(appWidgetId), null)
+            val activeFamily = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
+                .getString("family_id", null)
+            val cachedFamily = prefs.getString(cachedFamilyPrefKey(appWidgetId), null)
+            val agenda = prefs.getString(cachedRowsPrefKey(appWidgetId), null)
+                ?.takeIf { !activeFamily.isNullOrBlank() && activeFamily == cachedFamily }
                 ?.let { json ->
                     runCatching {
-                        val rows = JSONArray(json)
-                        (0 until rows.length()).count { index ->
-                            val item = rows.optJSONObject(index)
-                            item != null && item.optString("date") == today.toString() &&
-                                !item.optBoolean("reminder", false) &&
-                                !item.optBoolean("birthday", false)
-                        }
+                        widgetAgendaPreview(java.time.LocalDateTime.now(), readWidgetAgendaSlots(JSONArray(json)))
                     }.getOrNull()
                 }
-            val count = cachedCount
+            val count = agenda?.remainingToday?.size
                 ?: Regex("""(\d+)\s+aktiviteter?""")
                     .find(summaryStatus.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
             val statusText = when {
-                count == 1 -> "1 aktivitet idag"
-                count != null -> "$count aktiviteter idag"
+                agenda?.finishedToday == true -> "Klart för idag"
+                count == 1 -> "1 aktivitet kvar idag"
+                count != null && count > 0 -> "$count aktiviteter kvar idag"
+                count == 0 -> "Inga aktiviteter idag"
                 else -> "Uppdaterar…"
             }
             val weekPrefix = if (WidgetFeatureSettings.enabled(
