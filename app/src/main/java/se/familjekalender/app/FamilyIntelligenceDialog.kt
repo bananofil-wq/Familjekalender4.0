@@ -38,6 +38,7 @@ internal fun FamilyIntelligenceDialog(
     val report = remember(events, members, today) { FamilyIntelligenceEngine.report(events, members, today) }
     val context = LocalContext.current
     var morningEnabled by remember { mutableStateOf(FamilyMorningBrief.enabled(context)) }
+    var widgetAiEnabled by remember { mutableStateOf(FamilyWidgetIntelligence.enabled(context)) }
     var question by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     var voiceMessage by remember { mutableStateOf("") }
@@ -103,6 +104,22 @@ internal fun FamilyIntelligenceDialog(
                         }
                     }
                 }
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("AI-insikter i widgeten", style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Visa tips längst ner", modifier = Modifier.weight(1f))
+                            Switch(checked = widgetAiEnabled, enabled = FamilyWidgetIntelligence.available(context),
+                                onCheckedChange = {
+                                    FamilyWidgetIntelligence.setEnabled(context, it)
+                                    widgetAiEnabled = it
+                                })
+                        }
+                        Text("Frivillig rad med generella packnings- och planeringstips från sparade aktiviteter. Din vanliga widget behåller sitt utseende när raden är avstängd.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                FamilyDocumentScan(onDraft = onDraft)
                 Text("Smarta insikter", style = MaterialTheme.typography.titleMedium)
                 if (report.insights.isEmpty()) Text("Inga automatiska insikter utifrån inlästa uppgifter.")
                 report.insights.take(12).forEach { insight ->
