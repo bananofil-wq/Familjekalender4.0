@@ -25,13 +25,13 @@ internal object WidgetAgendaRefresh {
         val prefs = app.getSharedPreferences(FamilyCalendarWidget.WIDGET_PREFS, Context.MODE_PRIVATE)
         val now = ZonedDateTime.now()
         val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-        val nextEvent = ids.mapNotNull { id ->
+        val nextEvent: ZonedDateTime? = ids.asSequence().mapNotNull { id ->
             val rows = prefs.getString(FamilyCalendarWidget.cachedRowsPrefKey(id), null) ?: return@mapNotNull null
             runCatching {
                 widgetAgendaPreview(now.toLocalDateTime(), readWidgetAgendaSlots(JSONArray(rows))).nextChange
                     ?.atZone(now.zone)
             }.getOrNull()
-        }.minOrNull()
+        }.minByOrNull { it.toInstant() }
         val next = if (nextEvent != null && nextEvent.isBefore(midnight)) nextEvent else midnight
         val delayMillis = Duration.between(now, next).toMillis().coerceAtLeast(1L)
         val request = OneTimeWorkRequestBuilder<WidgetAgendaRefreshWorker>()
