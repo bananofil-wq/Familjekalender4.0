@@ -3,4 +3,5 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path name="family_ai_scan" path="family-ai-scan/" />
 </paths>
