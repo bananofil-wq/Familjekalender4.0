@@ -3555,11 +3555,15 @@ private fun CleanDayAgendaCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(Modifier.width(3.dp).height(28.dp).background(accent, RoundedCornerShape(3.dp)))
-                    Text(
-                        cleanEventTime(event).takeIf { event.time.isNotBlank() } ?: "Hela dagen",
-                        modifier = Modifier.widthIn(max = 74.dp),
-                        color = spec.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    )
+                    Column(Modifier.widthIn(min = 40.dp, max = 76.dp)) {
+                        Text(
+                            event.time.ifBlank { "Hela dagen" }, color = spec.text,
+                            fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        if (event.time.isNotBlank()) event.endTime?.takeIf(String::isNotBlank)?.let { end ->
+                            Text("till $end", color = spec.muted, fontSize = 11.sp, lineHeight = 14.sp)
+                        }
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(
                             listOfNotNull(cleanEventTitle(event).ifBlank { "Aktivitet" }, memberName).joinToString(" · "),
