@@ -1,6 +1,5 @@
 package se.familjekalender.app
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,9 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -118,12 +115,9 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("Solnedgång", style = MaterialTheme.typography.titleSmall)
-                Image(
-                    painter = painterResource(R.drawable.widget_sunset_preview),
-                    contentDescription = "Exakt bildreferens för Solnedgång-widgeten",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().height(190.dp)
-                        .clip(RoundedCornerShape(15.dp)),
+                WidgetMaterialPreview(
+                    choice = WidgetThemeColors.SUNSET,
+                    modifier = Modifier.fillMaxWidth().height(190.dp),
                 )
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),

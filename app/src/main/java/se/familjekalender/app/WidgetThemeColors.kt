@@ -108,7 +108,7 @@ internal object WidgetThemeColors {
             0xFFE6B888.toInt(), 0xFF243847.toInt()
         ),
         PremiumLook(
-            SUNSET, "Solnedgång", "Originalfotot med bärnstensguld, skog och matta mörka 3D-paneler", Skin.FOREST_WOOD,
+            SUNSET, "Solnedgång", "Skarp skogssilhuett, varm bärnsten och en tunn matt kant", Skin.FOREST_WOOD,
             0xFF433123.toInt(), 0xFF1B1612.toInt(), 0xFF292727.toInt(), 0xFF39312A.toInt(),
             0xFFFFFAF3.toInt(), 0xFFD4C4B6.toInt(), 0xFFE4AF6C.toInt(),
             0xFF2A1C13.toInt(), 0xFFFFF8E8.toInt(), 0xFFFFF8F2.toInt(),
@@ -447,7 +447,7 @@ internal object WidgetThemeColors {
         )
         if (choice == SUNSET) {
             return PreviewMaterials(
-                background = R.drawable.widget_sunset_material_v2,
+                background = R.drawable.widget_sunset_vector,
                 badgeDay = R.drawable.widget_sunset_badge_top_clean,
                 badgeNumber = R.drawable.widget_sunset_badge_bottom_clean,
                 todo = R.drawable.widget_sunset_control_clean,
@@ -567,8 +567,7 @@ internal object WidgetThemeColors {
         // Apply the classic resources as well, so switching BACK from a selected
         // skin fully restores the original widget without re-adding it to the launcher.
         if (premium != null) {
-            // The reference artwork already contains its complete polished frame.
-            // Avoid painting a second XML border behind that image.
+            // Premium artwork draws its own edge. Do not add a second border.
             views.setInt(R.id.widget_root, "setBackgroundResource",
                 android.R.color.transparent)
         } else {
@@ -578,7 +577,7 @@ internal object WidgetThemeColors {
         }
         // The reference artwork is the actual widget background, not a mock preview.
         // Existing live event rows, counters, scrolling and PendingIntents sit above it.
-        val materialResource = if (sunset) R.drawable.widget_sunset_material_v2
+        val materialResource = if (sunset) R.drawable.widget_sunset_vector
             else WidgetReferenceImages.image(style.skin, "material")
         if (materialResource != null) {
             // RemoteViews sends a resource ID, not a large bitmap over Binder.
@@ -699,9 +698,6 @@ internal object WidgetThemeColors {
             }
         }
         if (sunset) {
-            // The artwork is derived from the user's uploaded photograph.
-            // Text and data live in RemoteViews; never bake example events into the widget.
-            views.setImageViewResource(R.id.widget_premium_art, R.drawable.widget_sunset_material_v2)
             // The uploaded sample's original button graphics included opaque
             // rectangular pixels. Use clean bevels, preserving live tap targets.
             views.setInt(R.id.widget_quick_add, "setBackgroundResource", R.drawable.widget_sunset_add_clean)
@@ -724,10 +720,8 @@ internal object WidgetThemeColors {
                 R.id.widget_week_reminder_3,
             ).forEach { id ->
                 views.setInt(id, "setBackgroundResource", R.drawable.widget_sunset_reminder_clean)
-                // Match the reference artwork: reminder labels sit beside the
-                // amber bar, not centered in the middle of each pill.
-                views.setInt(id, "setGravity",
-                    android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL)
+                // Keep alignment in the layout. TextView.setGravity is not a
+                // supported RemoteViews action on Android 9 and breaks inflation.
             }
             // The week number must stay inside the oval on both compact and
             // expanded launchers. The XML width is fixed; do not inflate it
