@@ -146,6 +146,24 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
                 Text(if (activeChoice == WidgetThemeColors.SALVIA) "Vald: Salvia 3D" else "Välj Salvia 3D")
             }
         }
+        Column {
+            Text("Midnatt", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Mörk grafit, dämpat lila och diskret djup i knapparna.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            WidgetMaterialPreview(
+                choice = WidgetThemeColors.MIDNATT,
+                modifier = Modifier.fillMaxWidth().height(220.dp),
+            )
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { chooseWidget(WidgetThemeColors.MIDNATT) },
+            ) {
+                Text(if (activeChoice == WidgetThemeColors.MIDNATT) "Vald: Midnatt" else "Välj Midnatt")
+            }
+        }
         refreshStatus?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -200,5 +218,6 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
 private fun widgetChoiceLabel(choice: String): String = when (choice) {
     WidgetThemeColors.SUNSET -> "Solnedgång"
     WidgetThemeColors.SALVIA -> "Salvia 3D"
+    WidgetThemeColors.MIDNATT -> "Midnatt"
     else -> "Nuvarande"
 }

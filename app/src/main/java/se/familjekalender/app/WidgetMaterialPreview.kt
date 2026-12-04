@@ -50,6 +50,7 @@ private class WidgetSampleView(context: Context) : View(context) {
         val premium = WidgetThemeColors.premiumLook(themeChoice) != null
 
         val salvia = themeChoice == WidgetThemeColors.SALVIA
+        val midnatt = themeChoice == WidgetThemeColors.MIDNATT
         val palette = WidgetThemeColors.previewPalette(themeChoice)
         val artwork = WidgetThemeColors.previewMaterials(themeChoice)
         val scale = minOf(width / 360f, height / 510f)
@@ -84,7 +85,7 @@ private class WidgetSampleView(context: Context) : View(context) {
         // Same background, badge, action, row and reminder resources as real widgets.
         // Preview the same clean material and component drawables as the
         // installed widget. Never preview a flattened image with baked text.
-        val material = if (themeChoice == WidgetThemeColors.SUNSET) artwork.background
+        val material = if (themeChoice == WidgetThemeColors.SUNSET || midnatt) artwork.background
             else WidgetReferenceImages.image(palette.skin, "material") ?: artwork.background
         bg(material, 0, 0, 360, 510)
         if (salvia) {
@@ -124,6 +125,7 @@ private class WidgetSampleView(context: Context) : View(context) {
             label("🛒  4 inköp  ›", 204f, 134f, 18f, palette.controlInk, true)
         }
 
+        if (midnatt) bg(R.drawable.widget_midnatt_header, 12, 161, 349, 188)
         label("▣  Idag 13/11  ·  2 aktiviteter", 17f, 182f, 15f, palette.text, true)
         val rows = listOf(191 to "Hugo", 239 to "Bella")
         rows.forEachIndexed { index, row ->
