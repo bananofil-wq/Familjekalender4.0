@@ -100,7 +100,7 @@ private class WidgetSampleView(context: Context) : View(context) {
         label("Vecka 46 · 2 aktiviteter idag", 84f, 69f, 13f, if (salvia) 0xFFE0E9D8.toInt() else palette.muted)
 
         bg(artwork.refresh, 304, 20, 350, 66)
-        label("+", 316f, 53f, 34f, palette.controlInk, true)
+        if (!midnatt) label("+", 316f, 53f, 34f, palette.controlInk, true)
         if (salvia) {
             bg(R.drawable.widget_salvia_refresh, 304, 70, 350, 96)
             label("↻", 318f, 90f, 20f, 0xFFFFF7E6.toInt(), true)
