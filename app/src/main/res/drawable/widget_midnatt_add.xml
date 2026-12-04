@@ -1,63 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
-        <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-            <item android:top="3dp">
+        <layer-list>
+            <item>
                 <shape android:shape="rectangle">
-                    <solid android:color="#0A0B13"/>
+                    <gradient android:angle="270" android:startColor="#533E72" android:centerColor="#443264" android:endColor="#322346"/>
                     <corners android:radius="10dp"/>
+                    <stroke android:width="1dp" android:color="#6E5B8E"/>
                 </shape>
             </item>
-            <item android:top="1dp" android:bottom="1dp">
-                <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#4D3D69" android:centerColor="#4D3D69" android:endColor="#11121E"/>
-                    <corners android:radius="10dp"/>
-                    <stroke android:width="1dp" android:color="#615176"/>
-                </shape>
-            </item>
-            <item android:top="3dp" android:bottom="2dp">
-                <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#4E3D68" android:centerColor="#3B2E57" android:endColor="#322745"/>
-                    <corners android:radius="10dp"/>
-                    <stroke android:width="1dp" android:color="#796694"/>
-                </shape>
-            </item>
-            <item android:top="5dp" android:left="2dp" android:right="2dp" android:bottom="3dp">
-                <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#4E3D68" android:centerColor="#3B2E57" android:endColor="#322745"/>
-                    <corners android:radius="10dp"/>
-                </shape>
-            </item>
+            <item android:width="18dp" android:height="18dp" android:gravity="center" android:drawable="@drawable/widget_midnatt_plus_icon"/>
         </layer-list>
     </item>
     <item>
-        <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-            <item android:top="3dp">
+        <layer-list>
+            <item>
                 <shape android:shape="rectangle">
-                    <solid android:color="#0A0B13"/>
+                    <gradient android:angle="270" android:startColor="#6B578E" android:centerColor="#4D3B72" android:endColor="#392953"/>
                     <corners android:radius="10dp"/>
+                    <stroke android:width="1dp" android:color="#776698"/>
                 </shape>
             </item>
-            <item android:top="1dp" android:bottom="1dp">
-                <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#574368" android:centerColor="#574368" android:endColor="#11121E"/>
-                    <corners android:radius="10dp"/>
-                    <stroke android:width="1dp" android:color="#615176"/>
-                </shape>
-            </item>
-            <item android:top="0dp" android:bottom="5dp">
-                <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#68568C" android:centerColor="#503C74" android:endColor="#38284F"/>
-                    <corners android:radius="10dp"/>
-                    <stroke android:width="1dp" android:color="#8F7AAA"/>
-                </shape>
-            </item>
-            <item android:top="2dp" android:left="2dp" android:right="2dp" android:bottom="6dp">
-                <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#68568C" android:centerColor="#503C74" android:endColor="#38284F"/>
-                    <corners android:radius="10dp"/>
-                </shape>
-            </item>
+            <item android:width="18dp" android:height="18dp" android:gravity="center" android:drawable="@drawable/widget_midnatt_plus_icon"/>
         </layer-list>
     </item>
 </selector>

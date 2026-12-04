@@ -641,7 +641,12 @@ internal object WidgetThemeColors {
         views.setTextColor(R.id.widget_status, style.muted)
         views.setTextColor(R.id.widget_warning, style.muted)
         views.setTextColor(R.id.widget_ai_insight, style.muted)
-        views.setTextColor(R.id.widget_quick_add, premium?.accent ?: style.text)
+        // Midnatt's background centers a vector plus independently of font metrics.
+        // Leave the shared TextView, accessible label and PendingIntent in place.
+        views.setTextColor(
+            R.id.widget_quick_add,
+            if (style.skin == Skin.MIDNATT) android.graphics.Color.TRANSPARENT else premium?.accent ?: style.text,
+        )
         views.setTextColor(R.id.widget_refresh, style.text)
         if (style.skin == Skin.CLASSIC) {
             // Restore the original date/shortcut/control surfaces after a theme change.
