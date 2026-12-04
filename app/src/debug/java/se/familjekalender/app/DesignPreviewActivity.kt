@@ -74,6 +74,7 @@ private fun PreviewScreen(screen: String) {
                         "shopping" -> PreviewShopping()
                         "todo" -> PreviewTodo()
                         "settings" -> PreviewSettings()
+                        "agenda_pickup" -> PreviewCalendarHandoffs(CleanVisualTheme.CURRENT, editablePickup = true)
                         "handoff_premium" -> PreviewCalendarHandoffs(CleanVisualTheme.OAK_WOOD)
                         "handoff_designed" -> PreviewCalendarHandoffs(CleanVisualTheme.MIDNIGHT_GOLD)
                         else -> ExactCalendarScreen(
@@ -94,7 +95,7 @@ private fun PreviewScreen(screen: String) {
 
 /** Synthetic calendar QA entry point; no login, backend data or real recipients. */
 @Composable
-private fun PreviewCalendarHandoffs(theme: CleanVisualTheme) {
+private fun PreviewCalendarHandoffs(theme: CleanVisualTheme, editablePickup: Boolean = false) {
     val today = remember { LocalDate.now() }
     var selectedDate by remember { mutableStateOf(today) }
     val session = remember { FamilySession("00000000-0000-4000-8000-000000000001", "Testfamilj", "") }
@@ -104,16 +105,28 @@ private fun PreviewCalendarHandoffs(theme: CleanVisualTheme) {
     val events = remember(today) {
         listOf(SyncEvent("activity", "Simning", today, "17:00", "a", "manual", endTime = "18:00"))
     }
-    val handoffs = remember(events) {
-        val slot = handoffSlot(events.single())
-        mapOf("activity" to listOf(
-            EventHandoff(HandoffTask.PICKUP, "a", true, slot, "1"),
-            EventHandoff(HandoffTask.DROPOFF, "b", true, slot, "2"),
-        ))
+    val event = events.single()
+    val slot = handoffSlot(event)
+    var pickup by remember(editablePickup, slot) {
+        mutableStateOf(EventHandoff(HandoffTask.PICKUP, if (editablePickup) null else "a", !editablePickup, slot, "1"))
+    }
+    var choosePickup by remember { mutableStateOf(false) }
+    val handoffs = mapOf(event.id to listOf(pickup, EventHandoff(HandoffTask.DROPOFF, "b", true, slot, "2")))
+    val previewStore = remember(event) {
+        object : HandoffEditorStore {
+            override suspend fun load(session: FamilySession, event: SyncEvent) = listOf(pickup)
+            override suspend fun save(session: FamilySession, event: SyncEvent, task: HandoffTask,
+                previous: EventHandoff?, assignee: String?, accepted: Boolean): EventHandoff =
+                EventHandoff(task, assignee, accepted, handoffSlot(event), "demo").also { pickup = it }
+            override suspend fun remove(session: FamilySession, event: SyncEvent, previous: EventHandoff) {
+                pickup = pickup.copy(assignee = null, accepted = false)
+            }
+        }
     }
     CompositionLocalProvider(
         LocalCalendarHandoffs provides handoffs,
         LocalCalendarHandoffNames provides mapOf("a" to "Alex", "b" to "Robin"),
+        LocalOpenAgendaPickup provides (if (editablePickup) { _: SyncEvent -> choosePickup = true } else null),
     ) {
         MinimalCalendarScreen(
             session = session,
@@ -128,6 +141,10 @@ private fun PreviewCalendarHandoffs(theme: CleanVisualTheme) {
             cleanVisualTheme = theme,
         )
     }
+    if (choosePickup) FamilyEventHandoffAction(
+        session, event, members, "a", onlyTask = HandoffTask.PICKUP,
+        onStandaloneDismiss = { choosePickup = false }, store = previewStore,
+    )
 }
 
 @Composable

@@ -601,11 +601,23 @@ private fun SyncedApp(
     var showCalendarChanges by remember(session.id, deviceMemberId) { mutableStateOf(false) }
     var showHandoffInbox by remember(session.id, deviceMemberId) { mutableStateOf(false) }
     var handoffLabels by remember(session.id) { mutableStateOf<Map<String, List<EventHandoff>>>(emptyMap()) }
+    var agendaPickupEventId by remember(session.id, deviceMemberId) { mutableStateOf<String?>(null) }
+    val waitingForCalendarSync by produceState(emptySet<String>(), session.id, session.code) {
+        OfflineMutationQueue.calendarPendingIds(session).collect { value = it }
+    }
+    val handoffWriteRevision = remember(session.id, session.code) { longArrayOf(0L) }
+    fun applyHandoff(eventId: String, task: HandoffTask, updated: EventHandoff?) {
+        handoffWriteRevision[0]++
+        val affected = handoffLabels[eventId].orEmpty().filterNot { it.task == task } + listOfNotNull(updated)
+        handoffLabels = if (affected.isEmpty()) handoffLabels - eventId else handoffLabels + (eventId to affected)
+    }
     val handoffLabelSync = remember(session.id) { kotlinx.coroutines.sync.Mutex() }
     suspend fun refreshHandoffLabels(fresh: Boolean = false) {
         handoffLabelSync.lock()
         try {
-            handoffLabels = FamilyHandoffLabels.load(session, fresh = fresh)
+            val revision = handoffWriteRevision[0]
+            val loaded = FamilyHandoffLabels.load(session, fresh = fresh)
+            if (revision == handoffWriteRevision[0]) handoffLabels = loaded
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -892,6 +904,13 @@ private fun SyncedApp(
                     CompositionLocalProvider(
                         LocalCalendarHandoffs provides handoffLabels,
                         LocalCalendarHandoffNames provides handoffNames,
+                        LocalOpenAgendaPickup provides (
+                            if (deviceMemberId != null && mode != UiLayoutMode.HUGO_CHILD) {
+                                { event: SyncEvent -> agendaPickupEventId = event.id }
+                            } else null
+                        ),
+                        LocalAgendaWaitingForSync provides waitingForCalendarSync,
+                        LocalWeekCalendarChanges provides calendarChanges?.changes.orEmpty(),
                     ) {
                         when (mode) {
                             UiLayoutMode.MINIMAL ->
@@ -1361,6 +1380,24 @@ private fun SyncedApp(
         )
     }
 
+    agendaPickupEventId?.let { id ->
+        val target = events.firstOrNull { it.id == id }
+        if (target != null && deviceMemberId != null && uiLayoutMode != UiLayoutMode.HUGO_CHILD &&
+            supportsEventHandoff(target)
+        ) {
+            FamilyEventHandoffAction(
+                session, target, members, deviceMemberId,
+                onlyTask = HandoffTask.PICKUP,
+                onStandaloneDismiss = { agendaPickupEventId = null },
+                onHandoffCommitted = { task, row -> applyHandoff(id, task, row) },
+                onHandoffsChanged = {
+                    scope.launch { refreshHandoffLabels(fresh = true) }
+                    FamilyCalendarWidget.enqueueRefresh(context)
+                },
+            )
+        } else LaunchedEffect(id, target) { agendaPickupEventId = null }
+    }
+
     editEvent?.let { selected ->
         val event = events.firstOrNull { it.id == selected.id } ?: selected
         val handoffNames = remember(members) { members.associate { it.id to it.name } }
@@ -1370,9 +1407,13 @@ private fun SyncedApp(
             hasSeries = event.editableSeriesId() != null,
             handoffCaption = FamilyHandoffLabels.caption(event, handoffLabels[event.id].orEmpty(), handoffNames),
             actions = if (uiLayoutMode == UiLayoutMode.HUGO_CHILD) null else ({
+                if (deviceMemberId != null && event.id !in waitingForCalendarSync) {
+                    EventPackingListAction(session, event)
+                }
                 FamilyEventHandoffAction(
                     session, event, members, deviceMemberId,
                     initiallyOpen = handoffDirectEventId == event.id,
+                    onHandoffCommitted = { task, row -> applyHandoff(event.id, task, row) },
                     onHandoffsChanged = {
                         scope.launch { refreshHandoffLabels(fresh = true) }
                         FamilyCalendarWidget.enqueueRefresh(context)
@@ -1386,15 +1427,26 @@ private fun SyncedApp(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    refresh()
-                    FamilyCalendarWidget.enqueueRefresh(context)
+                    scope.launch {
+                        refresh()
+                        FamilyCalendarWidget.enqueueRefresh(context)
+                    }
+                    if (error is java.io.IOException) {
+                        throw IllegalStateException(
+                            "Sparandet kunde inte bekräftas. Kontrollera aktiviteten när du är online igen.",
+                            error,
+                        )
+                    }
                     throw error
                 }
                 editEvent = null
                 handoffDirectEventId = null
                 selectedDate = date
-                refresh()
-                FamilyCalendarWidget.enqueueRefresh(context)
+                // Use the app scope so closing the editor cannot cancel the refresh.
+                scope.launch {
+                    refresh()
+                    FamilyCalendarWidget.enqueueRefresh(context)
+                }
             },
             onDelete = { deleteScope ->
                 scope.launch {

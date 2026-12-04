@@ -500,6 +500,7 @@ internal fun MinimalCalendarScreen(
                 today = today,
                 events = selectedDayActivities,
                 locale = locale,
+                members = memberById,
                 onShowAll = { summaryDetail = CleanSummaryKind.TODAY },
                 onOpenEvent = { event ->
                     if (event.source == "sportadmin") openedEvent = event else onEdit(event)
@@ -538,6 +539,7 @@ internal fun MinimalCalendarScreen(
         CleanSummaryDialog(
             kind = detail,
             selectedDate = selectedDate,
+            today = today,
             weekStart = weekStart,
             weekEnd = weekEnd,
             dayActivities = selectedDayActivities,
@@ -1804,6 +1806,7 @@ private fun NordicDayPlannerScreen(
                             NordicAgendaRow(
                                 event = event,
                                 member = event.memberId?.let(members::get),
+                                today = today,
                                 onClick = { onOpenEvent(event) },
                             )
                             if (index < visible.lastIndex) {
@@ -1879,10 +1882,12 @@ private fun NordicHeaderButton(
 private fun NordicAgendaRow(
     event: SyncEvent,
     member: SyncMember?,
+    today: LocalDate,
     onClick: () -> Unit,
 ) {
     val darkMode = LocalCleanVisualTheme.current == CleanVisualTheme.NORDIC_DAY_PLANNER_DARK
     val spec = LocalCleanThemeSpec.current
+    val pickup = agendaPickupFor(event, today)
     val accent =
         when {
             event.memberId == ALL_FAMILY_MEMBER_ID -> Color(0xFFDFB522)
@@ -1940,11 +1945,11 @@ private fun NordicAgendaRow(
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                eventLabelWithHandoffs(event, cleanEventTitle(event).ifBlank { "Aktivitet" }),
+                cleanEventTitle(event).ifBlank { "Aktivitet" },
                 color = if (darkMode) spec.text else Color(0xFF17334A),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = eventTitleMaxLines(event),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -1953,6 +1958,11 @@ private fun NordicAgendaRow(
                 fontSize = 9.sp,
                 maxLines = 1,
             )
+            val detailColor = if (darkMode) spec.text else Color(0xFF17334A)
+            pickup?.let { Text(it.text, color = detailColor, fontSize = 11.sp) }
+            otherAgendaHandoffCaption(event)?.let { Text(it, color = detailColor, fontSize = 10.sp) }
+            AgendaSyncLabel(event, detailColor)
+            ChooseAgendaPickup(event, pickup, detailColor)
         }
         Icon(
             Icons.Default.ChevronRight,
@@ -2219,6 +2229,7 @@ private fun CleanSummaryTile(
 private fun CleanSummaryDialog(
     kind: CleanSummaryKind,
     selectedDate: LocalDate,
+    today: LocalDate,
     weekStart: LocalDate,
     weekEnd: LocalDate,
     dayActivities: List<SyncEvent>,
@@ -2252,6 +2263,24 @@ private fun CleanSummaryDialog(
 
 
     val designerTheme = LocalCleanVisualTheme.current
+    val openPickup = LocalOpenAgendaPickup.current
+    val attention = if (kind == CleanSummaryKind.WEEK) {
+        val changes = LocalWeekCalendarChanges.current
+        val handoffs = LocalCalendarHandoffs.current
+        val names = LocalCalendarHandoffNames.current
+        remember(weekActivities, conflicts, changes, handoffs, names, today, weekStart, weekEnd) {
+            weekAttention(weekActivities, conflicts, changes, handoffs, names, today, weekStart, weekEnd)
+        }
+    } else emptyList()
+    val openAttention: (WeekAttention) -> Unit = { item ->
+        val event = item.event
+        onSelectDate(event?.date ?: item.openDate)
+        onDismiss()
+        if (event != null) {
+            if (item.assignPickup && openPickup != null) openPickup(event)
+            else onOpenEvent(event)
+        }
+    }
     if (isDesignedCleanTheme(designerTheme)) {
         DesignedCleanSummaryDialog(
             theme = designerTheme,
@@ -2265,6 +2294,8 @@ private fun CleanSummaryDialog(
                 CleanSummaryKind.CONFLICTS -> emptyList()
             },
             conflicts = conflicts,
+            attention = attention,
+            onAttentionClick = openAttention,
             members = memberById,
             locale = locale,
             onDismiss = onDismiss,
@@ -2306,6 +2337,8 @@ private fun CleanSummaryDialog(
                     }
 
                     CleanSummaryKind.WEEK -> {
+                        WeekAttentionSection(attention, locale, Color.White, CleanMuted, CleanPurpleBright,
+                            CleanBorder, openAttention)
                         if (weekActivities.isEmpty()) {
                             CleanSummaryEmpty("Inga kommande aktiviteter den här veckan.")
                         } else {
@@ -3465,6 +3498,7 @@ private fun CleanDayAgendaCard(
     today: LocalDate,
     events: List<SyncEvent>,
     locale: Locale,
+    members: Map<String, SyncMember>,
     onShowAll: () -> Unit,
     onOpenEvent: (SyncEvent) -> Unit,
 ) {
@@ -3489,7 +3523,13 @@ private fun CleanDayAgendaCard(
             .border(1.dp, if (current) Color.White.copy(alpha = .26f) else spec.border, shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Text(heading, color = spec.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(heading, Modifier.weight(1f), color = spec.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (events.isNotEmpty()) Text(
+                if (events.size == 1) "1 aktivitet" else "${events.size} aktiviteter",
+                color = spec.muted, fontSize = 11.sp,
+            )
+        }
         if (events.isEmpty()) {
             Text(
                 "Inga aktiviteter planerade",
@@ -3499,36 +3539,44 @@ private fun CleanDayAgendaCard(
             )
         } else {
             events.take(maxPreviewRows).forEach { event ->
-                HorizontalDivider(color = spec.border)
+                val member = members[event.memberId]
+                val memberName = member?.name ?: if (event.memberId == ALL_FAMILY_MEMBER_ID) "Hela familjen" else null
+                val accent = member?.let { Color(it.colorArgb.toInt()) } ?: spec.accentStrong
+                val pickup = agendaPickupFor(event, today)
+                val rowShape = RoundedCornerShape(10.dp)
                 Row(
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                    Modifier.padding(top = 5.dp).fillMaxWidth()
+                        .clip(rowShape)
+                        .background(spec.accent.copy(alpha = .08f))
                         .clickable(onClickLabel = "Öppna aktivitet") { onOpenEvent(event) }
-                        .padding(vertical = 6.dp),
+                        .heightIn(min = 49.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        cleanEventTime(event).takeIf { event.time.isNotBlank() } ?: "Hela dagen",
-                        modifier = Modifier.widthIn(max = 86.dp),
-                        color = spec.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        eventLabelWithHandoffs(event, cleanEventTitle(event)),
-                        modifier = Modifier.weight(1f),
-                        color = spec.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = spec.muted,
-                        modifier = Modifier.size(16.dp),
+                    Box(Modifier.width(3.dp).height(28.dp).background(accent, RoundedCornerShape(3.dp)))
+                    Column(Modifier.widthIn(min = 40.dp, max = 76.dp)) {
+                        Text(
+                            event.time.ifBlank { "Hela dagen" }, color = spec.text,
+                            fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        if (event.time.isNotBlank()) event.endTime?.takeIf(String::isNotBlank)?.let { end ->
+                            Text("till $end", color = spec.muted, fontSize = 11.sp, lineHeight = 14.sp)
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOfNotNull(cleanEventTitle(event).ifBlank { "Aktivitet" }, memberName).joinToString(" · "),
+                            color = spec.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        pickup?.let { Text(it.text, color = if (it.canAssign) spec.warning else spec.text, fontSize = 11.sp) }
+                        otherAgendaHandoffCaption(event)?.let { Text(it, color = spec.muted, fontSize = 11.sp) }
+                        AgendaSyncLabel(event, spec.muted)
+                    }
+                    ChooseAgendaPickup(event, pickup, spec.warning)
+                    if (pickup?.canAssign != true) Icon(
+                        Icons.Default.ChevronRight, contentDescription = null,
+                        tint = spec.muted, modifier = Modifier.size(16.dp),
                     )
                 }
             }

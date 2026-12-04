@@ -38,7 +38,7 @@ internal object FamilyHandoffLabels {
                 val row = page.getJSONObject(index)
                 val task = HandoffTask.entries.firstOrNull { it.name == row.optString("task") } ?: return@repeat
                 val assignee = row.optString("assignee_id").takeIf { !row.isNull("assignee_id") && it.isNotBlank() }
-                    ?: return@repeat
+                if (assignee == null && task != HandoffTask.PICKUP) return@repeat
                 val id = row.getString("event_id")
                 rows.getOrPut(id) { mutableListOf() }.add(EventHandoff(task, assignee,
                     row.getBoolean("accepted"), row.getString("event_slot"), row.getString("version")))

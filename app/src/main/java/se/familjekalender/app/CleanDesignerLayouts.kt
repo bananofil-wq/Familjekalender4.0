@@ -151,7 +151,7 @@ internal fun DesignedCleanCalendarScreen(
             onSelectDate, onMonthChange)
     }
     val agenda: @Composable () -> Unit = {
-        DesignerAgenda(theme, selectedDate, selectedEvents, locale, memberById,
+        DesignerAgenda(theme, selectedDate, today, selectedEvents, locale, memberById,
             onEventClick, onShowAll)
     }
     val hero: @Composable () -> Unit = {
@@ -966,6 +966,7 @@ private fun DesignerDayCell(
 private fun DesignerAgenda(
     theme: CleanVisualTheme,
     selectedDate: LocalDate,
+    today: LocalDate,
     events: List<SyncEvent>,
     locale: Locale,
     members: Map<String, SyncMember>,
@@ -1020,6 +1021,7 @@ private fun DesignerAgenda(
             events.take(3).forEachIndexed { index, event ->
                 val color = designerMemberColor(event, members, spec.secondary)
                 val memberName = members[event.memberId]?.name ?: "Familjen"
+                val pickup = agendaPickupFor(event, today)
                 val eventShape = when (theme) {
                     CleanVisualTheme.PASTEL_FLOW, CleanVisualTheme.FAMILY_SPECTRUM ->
                         RoundedCornerShape(13.dp)
@@ -1068,10 +1070,13 @@ private fun DesignerAgenda(
                         Text(designerTitle(event), color = spec.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        eventHandoffCaption(event)?.let { caption ->
-                            Text(caption, color = spec.text, fontSize = 10.sp, lineHeight = 12.sp)
+                        Text(memberName, color = spec.muted, fontSize = 10.sp, maxLines = 1)
+                        pickup?.let { Text(it.text, color = if (it.canAssign) spec.warning else spec.text, fontSize = 11.sp) }
+                        otherAgendaHandoffCaption(event)?.let { caption ->
+                            Text(caption, color = spec.muted, fontSize = 10.sp, lineHeight = 12.sp)
                         }
-                        Text(memberName, color = spec.muted, fontSize = 9.sp, maxLines = 1)
+                        AgendaSyncLabel(event, spec.muted)
+                        ChooseAgendaPickup(event, pickup, spec.accentStrong)
                     }
                     Text(designerTime(event),
                         color = if (theme == CleanVisualTheme.NEON_PULSE) spec.accentStrong
