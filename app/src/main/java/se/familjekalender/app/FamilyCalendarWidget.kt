@@ -185,15 +185,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 // installed for that widget. Publishing counters with the old
                 // classic layout against a premium widget could invalidate
                 // touch targets and leave the selected skin visually stale.
-                val premium = WidgetThemeColors.premiumLook(
-                    WidgetThemeColors.savedChoice(context)
-                ) != null
-                val layoutId = if (premium) R.layout.widget_family_calendar_premium
-                    else R.layout.widget_family_calendar
-                val views = RemoteViews(context.packageName, layoutId)
-                views.setTextViewText(
-                    viewId, if (premium) widgetPremiumShortcutLabel(label) else label
-                )
+                val theme = WidgetThemeColors.savedChoice(context)
+                val views = RemoteViews(context.packageName, layoutFor(theme))
+                views.setTextViewText(viewId, shortcutLabel(theme, label))
                 manager.partiallyUpdateAppWidget(widgetId, views)
             }
         }
@@ -230,16 +224,20 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 )
         }
 
+        private fun layoutFor(theme: String): Int = when {
+            theme == WidgetThemeColors.SALVIA -> R.layout.widget_family_calendar_salvia
+            WidgetThemeColors.premiumLook(theme) != null -> R.layout.widget_family_calendar_premium
+            else -> R.layout.widget_family_calendar
+        }
+
+        private fun shortcutLabel(theme: String, label: String): String =
+            if (theme == WidgetThemeColors.SALVIA || WidgetThemeColors.premiumLook(theme) != null)
+                widgetPremiumShortcutLabel(label) else label
+
         fun baseViews(context: Context, appWidgetId: Int): RemoteViews {
             val theme = WidgetThemeColors.savedChoice(context)
             val salvia = theme == WidgetThemeColors.SALVIA
-            val premiumWidget = WidgetThemeColors.premiumLook(theme) != null
-            val layoutId = when {
-                salvia -> R.layout.widget_family_calendar_salvia
-                premiumWidget -> R.layout.widget_family_calendar_premium
-                else -> R.layout.widget_family_calendar
-            }
-            val views = RemoteViews(context.packageName, layoutId)
+            val views = RemoteViews(context.packageName, layoutFor(theme))
             val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
             val activeFamily = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
                 .getString("family_id", null)
@@ -277,9 +275,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             val todoLabel = values?.optString("todo") ?: "✓  To-Do    ›"
             val shoppingLabel = values?.optString("shopping") ?: "🛒  Inköp    ›"
             views.setTextViewText(R.id.widget_todo,
-                if (premiumWidget || salvia) widgetPremiumShortcutLabel(todoLabel) else todoLabel)
+                shortcutLabel(theme, todoLabel))
             views.setTextViewText(R.id.widget_shopping,
-                if (premiumWidget || salvia) widgetPremiumShortcutLabel(shoppingLabel) else shoppingLabel)
+                shortcutLabel(theme, shoppingLabel))
             val dateText =
                 today
                     .format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale("sv", "SE")))
@@ -339,7 +337,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_ai_insight, if (aiHint == null) View.GONE else View.VISIBLE)
             if (!salvia) WidgetThemeColors.apply(context, views)
             views.setViewVisibility(
-                R.id.widget_quick_add,
+                if (salvia) R.id.widget_salvia_quick_add_group else R.id.widget_quick_add,
                 if (WidgetFeatureSettings.enabled(context, WidgetFeatureSettings.QUICK_ADD))
                     View.VISIBLE else View.GONE,
             )
