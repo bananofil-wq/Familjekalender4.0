@@ -145,20 +145,31 @@ private fun findUpdateViaApi(currentVersion: String): AvailableUpdate? {
             }
 
             val assets = release.optJSONArray("assets") ?: return null
-            var apkUrl: String? = null
-            for (index in 0 until assets.length()) {
-                val asset = assets.optJSONObject(index) ?: continue
-                val name = asset.optString("name")
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-                    if (apkUrl != null) break
+            val urls = buildMap {
+                for (index in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(index) ?: continue
+                    val name = asset.optString("name")
+                    val url = asset.optString("browser_download_url")
+                    // Only consider exact official release paths and names.
+                    if (url == "${RELEASE_DOWNLOAD_PREFIX}v$version/$name") put(name, url)
                 }
             }
-
-            return apkUrl?.let { AvailableUpdate(version, it) }
+            val name = selectFamilyApkAsset(version, android.os.Build.SUPPORTED_ABIS.toList(), urls.keys)
+            return name?.let(urls::get)?.let { AvailableUpdate(version, it) }
         } finally {
             connection.disconnect()
         }
+}
+
+internal fun selectFamilyApkAsset(version: String, supportedAbis: List<String>, assets: Set<String>): String? {
+    val base = "Familjekalender-$version"
+    val arm64 = "$base-arm64-v8a.apk"
+    val universal = "$base.apk"
+    return when {
+        "arm64-v8a" in supportedAbis && arm64 in assets -> arm64
+        universal in assets -> universal
+        else -> null
+    }
 }
 
 private fun updateCheckFailureMessage(error: Throwable): String {

@@ -27,6 +27,9 @@ android {
         targetSdk = 36
         versionCode = ciVersionCode ?: 4
         versionName = ciVersionName ?: "4.3.0"
+        if (providers.gradleProperty("familyArm64Only").orNull == "true") {
+            ndk { abiFilters.add("arm64-v8a") }
+        }
     }
 
     signingConfigs {

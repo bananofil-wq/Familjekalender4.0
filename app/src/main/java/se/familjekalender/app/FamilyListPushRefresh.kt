@@ -23,13 +23,16 @@ class FamilyListNotificationServiceExtension : INotificationServiceExtension {
 /**
  * Routing intentionally ignores untrusted notifications for other families,
  * unrelated notifications and calendar event popups. Recipient-only private
- * reminder pushes refresh the local encrypted inbox via the widget worker;
+ * reminder pushes refresh the local encrypted inbox independently;
  * no push content is copied into widget cache.
  */
 internal object FamilyListPushRefresh {
     private const val LAST_FAMILY_ID = "family_id"
+    internal fun isPrivateReminderPush(dedupeKey: String?): Boolean =
+        dedupeKey.orEmpty().startsWith("private-reminder:")
+
     private val listPrefixes = listOf(
-        "shopping:", "todo:", "shopping-change:", "todo-change:", "private-reminder:",
+        "shopping:", "todo:", "shopping-change:", "todo-change:",
     )
 
     internal fun shouldRefresh(
@@ -42,6 +45,7 @@ internal object FamilyListPushRefresh {
             return false
         }
         return notificationType == "family_list_changed" ||
+            isPrivateReminderPush(dedupeKey) ||
             FamilyHandoffPushPolicy.eventId(dedupeKey.orEmpty()) != null ||
             listPrefixes.any { dedupeKey.orEmpty().startsWith(it) }
     }
@@ -56,6 +60,10 @@ internal object FamilyListPushRefresh {
                 payload.optString("dedupe_key"), payload.optString("type"),
             )
         ) return
-        FamilyCalendarWidget.enqueueRefresh(appContext)
+        if (isPrivateReminderPush(payload.optString("dedupe_key"))) {
+            PrivateReminderInboxRefresh.enqueue(appContext)
+        } else {
+            FamilyCalendarWidget.enqueueRefresh(appContext)
+        }
     }
 }

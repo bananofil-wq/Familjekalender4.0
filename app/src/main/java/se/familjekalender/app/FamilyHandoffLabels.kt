@@ -16,7 +16,12 @@ internal val LocalCalendarHandoffs = staticCompositionLocalOf<Map<String, List<E
 internal val LocalCalendarHandoffNames = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 
 internal object FamilyHandoffLabels {
-    suspend fun load(session: FamilySession): Map<String, List<EventHandoff>> = withContext(Dispatchers.IO) {
+    private val reads = FamilyReadCoordinator<FamilySession, Map<String, List<EventHandoff>>>()
+
+    suspend fun load(session: FamilySession, fresh: Boolean = false): Map<String, List<EventHandoff>> =
+        if (fresh) fetch(session) else reads.read(session) { fetch(session) }
+
+    private suspend fun fetch(session: FamilySession): Map<String, List<EventHandoff>> = withContext(Dispatchers.IO) {
         val family = UUID.fromString(session.id).toString()
         val rows = mutableMapOf<String, MutableList<EventHandoff>>()
         val limit = 500

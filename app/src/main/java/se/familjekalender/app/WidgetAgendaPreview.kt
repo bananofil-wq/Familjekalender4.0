@@ -73,3 +73,8 @@ internal fun widgetConfirmedPickup(event: SyncEvent, handoffs: List<EventHandoff
     return pickup.assignee?.let(names::get)?.replace(Regex("""\s+"""), " ")?.trim()
         ?.takeIf { it.isNotBlank() }?.let { "$it hämtar" }
 }
+
+/** The cache needs spanning events as well as future starts and permanent reminders. */
+internal fun widgetEventInCacheWindow(event: SyncEvent, from: LocalDate, through: LocalDate): Boolean =
+    event.date <= through && (event.date >= from ||
+        event.endDate?.let { it >= from } == true || isPermanentReminderSource(event.source))

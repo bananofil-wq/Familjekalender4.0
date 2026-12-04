@@ -89,8 +89,11 @@ internal object PrivateReminderSync {
 
     @Synchronized
     private fun identity(context: Context, session: FamilySession): Identity? {
-        val memberId = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
-            .getString("device_member_id", null)?.takeIf { it.isNotBlank() } ?: return null
+        val main = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
+        if (main.getString("family_id", null) != session.id ||
+            !main.getBoolean(identityConfirmationKey(session.id), false)
+        ) return null
+        val memberId = main.getString("device_member_id", null)?.takeIf { it.isNotBlank() } ?: return null
         if (memberId == ALL_FAMILY_MEMBER_ID) return null
         val store = prefs(context)
         val changed = store.getString("family_id", "") != session.id ||
@@ -306,6 +309,12 @@ internal object PrivateReminderSync {
                 familyCode = session.code,
                 extraHeaders = headers(identity),
             )
+            val current = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
+            if (current.getString("family_id", null) != session.id ||
+                current.getString("device_member_id", null) != identity.memberId ||
+                !current.getBoolean(identityConfirmationKey(session.id), false) ||
+                prefs(context).getString("device_id", null) != identity.deviceId
+            ) return@withContext emptyList()
             prefs(context).edit()
                 .putString("inbox_for_device", identity.deviceId)
                 .putString("encrypted_inbox", raw)
