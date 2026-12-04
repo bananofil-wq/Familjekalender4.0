@@ -2274,7 +2274,7 @@ private fun CleanSummaryDialog(
     } else emptyList()
     val openAttention: (WeekAttention) -> Unit = { item ->
         val event = item.event
-        onSelectDate(event?.date ?: item.date)
+        onSelectDate(event?.date ?: item.openDate)
         onDismiss()
         if (event != null) {
             if (item.assignPickup && openPickup != null) openPickup(event)

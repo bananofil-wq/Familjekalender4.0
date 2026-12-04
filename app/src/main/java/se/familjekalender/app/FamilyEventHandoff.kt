@@ -46,7 +46,14 @@ internal fun handoffSlot(event: SyncEvent): String =
     listOf(event.date.toString(), event.time, event.endDate?.toString().orEmpty(), event.endTime.orEmpty())
         .joinToString("|")
 
-internal object FamilyEventHandoffStore {
+internal interface HandoffEditorStore {
+    suspend fun load(session: FamilySession, event: SyncEvent): List<EventHandoff>
+    suspend fun save(session: FamilySession, event: SyncEvent, task: HandoffTask, previous: EventHandoff?,
+        assignee: String?, accepted: Boolean): EventHandoff
+    suspend fun remove(session: FamilySession, event: SyncEvent, previous: EventHandoff)
+}
+
+internal object FamilyEventHandoffStore : HandoffEditorStore {
     private fun path(session: FamilySession, eventId: String): String =
         "/rest/v1/calendar_event_handoffs?family_id=eq.${UUID.fromString(session.id)}" +
             "&event_id=eq.${UUID.fromString(eventId)}"
@@ -120,12 +127,12 @@ internal object FamilyEventHandoffStore {
         }
     }
 
-    suspend fun load(session: FamilySession, event: SyncEvent): List<EventHandoff> = withContext(Dispatchers.IO) {
+    override suspend fun load(session: FamilySession, event: SyncEvent): List<EventHandoff> = withContext(Dispatchers.IO) {
         parse(SupabaseSync.request("GET", path(session, event.id) +
             "&select=task,assignee_id,accepted,event_slot,version", familyCode = session.code))
     }
 
-    suspend fun save(session: FamilySession, event: SyncEvent, task: HandoffTask, previous: EventHandoff?,
+    override suspend fun save(session: FamilySession, event: SyncEvent, task: HandoffTask, previous: EventHandoff?,
         assignee: String?, accepted: Boolean): EventHandoff = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("assignee_id", assignee?.let { UUID.fromString(it).toString() } ?: JSONObject.NULL)
@@ -145,7 +152,7 @@ internal object FamilyEventHandoffStore {
         checkNotNull(parse(result).singleOrNull()) { "Ansvaret ändrades på en annan telefon." }
     }
 
-    suspend fun remove(session: FamilySession, event: SyncEvent, previous: EventHandoff): Unit =
+    override suspend fun remove(session: FamilySession, event: SyncEvent, previous: EventHandoff): Unit =
         withContext(Dispatchers.IO) {
             val result = SupabaseSync.request("DELETE", path(session, event.id) +
                 "&task=eq.${previous.task.name}&version=eq.${UUID.fromString(previous.version)}",
@@ -170,6 +177,7 @@ internal fun FamilyEventHandoffAction(
     onlyTask: HandoffTask? = null,
     onStandaloneDismiss: (() -> Unit)? = null,
     onHandoffCommitted: (HandoffTask, EventHandoff?) -> Unit = { _, _ -> },
+    store: HandoffEditorStore = FamilyEventHandoffStore,
 ) {
     if (!supportsEventHandoff(event)) return
     val people = members.filterNot { it.id == ALL_FAMILY_MEMBER_ID }
@@ -190,7 +198,7 @@ internal fun FamilyEventHandoffAction(
         while (true) {
             lock.withLock {
                 try {
-                    entries = FamilyEventHandoffStore.load(session, event)
+                    entries = store.load(session, event)
                     ready = true
                     if (error?.startsWith("Ansvaret kunde inte läsas") == true ||
                         error?.startsWith("Ansvaret behöver läsas") == true) error = null
@@ -224,7 +232,7 @@ internal fun FamilyEventHandoffAction(
                         error = "Ändringen sparades inte. Kontrollera aktuell status och försök igen."
                     }
                     try {
-                        entries = FamilyEventHandoffStore.load(session, event)
+                        entries = store.load(session, event)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -278,16 +286,16 @@ internal fun FamilyEventHandoffAction(
                     }, style = MaterialTheme.typography.bodyMedium)
                     if (me != null && status == HandoffStatus.OPEN) {
                         TextButton(enabled = !busy, onClick = {
-                            change(task, existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
+                            change(task, existing) { store.save(session, event, task, existing, me.id, true) }
                         }) { Text(if (task == HandoffTask.PICKUP) "Jag hämtar" else "Jag tar det") }
                         if (task == HandoffTask.PICKUP && onlyTask == null) {
                             if (existing == null) {
                                 TextButton(enabled = !busy, onClick = {
-                                    change(task, null) { FamilyEventHandoffStore.save(session, event, task, null, null, false) }
+                                    change(task, null) { store.save(session, event, task, null, null, false) }
                                 }) { Text("Markera att hämtning behövs") }
                             } else {
                                 TextButton(enabled = !busy, onClick = {
-                                    change(task, existing) { FamilyEventHandoffStore.remove(session, event, existing); null }
+                                    change(task, existing) { store.remove(session, event, existing); null }
                                 }) { Text("Hämtning behövs inte") }
                             }
                         }
@@ -298,7 +306,7 @@ internal fun FamilyEventHandoffAction(
                             people.filter { it.id != me.id }.forEach { person ->
                                 OutlinedButton(enabled = !busy, onClick = {
                                     choose = null
-                                    change(task, existing) { FamilyEventHandoffStore.save(session, event, task, existing, person.id, false) }
+                                    change(task, existing) { store.save(session, event, task, existing, person.id, false) }
                                 }) { Text("Fråga ${person.name}") }
                             }
                             if (onlyTask == null) TextButton(onClick = { choose = null }) { Text("Avbryt frågan") }
@@ -306,13 +314,13 @@ internal fun FamilyEventHandoffAction(
                     }
                     if (me != null && mine && existing != null) {
                         if (status != HandoffStatus.ACCEPTED) TextButton(enabled = !busy, onClick = {
-                            change(task, existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
+                            change(task, existing) { store.save(session, event, task, existing, me.id, true) }
                         }) { Text(if (status == HandoffStatus.RECONFIRM) "Bekräfta ny tid" else if (task == HandoffTask.PICKUP) "Jag hämtar" else "Jag tar det") }
                         TextButton(enabled = !busy, onClick = {
                             change(task, existing) {
                                 if (task == HandoffTask.PICKUP)
-                                    FamilyEventHandoffStore.save(session, event, task, existing, null, false)
-                                else { FamilyEventHandoffStore.remove(session, event, existing); null }
+                                    store.save(session, event, task, existing, null, false)
+                                else { store.remove(session, event, existing); null }
                             }
                         }) { Text(if (status == HandoffStatus.REQUESTED) "Tacka nej" else "Lämna ansvaret") }
                     }
@@ -320,8 +328,8 @@ internal fun FamilyEventHandoffAction(
                         TextButton(enabled = !busy, onClick = {
                             change(task, existing) {
                                 if (task == HandoffTask.PICKUP)
-                                    FamilyEventHandoffStore.save(session, event, task, existing, null, false)
-                                else { FamilyEventHandoffStore.remove(session, event, existing); null }
+                                    store.save(session, event, task, existing, null, false)
+                                else { store.remove(session, event, existing); null }
                             }
                         }) { Text("Ta tillbaka frågan") }
                 }

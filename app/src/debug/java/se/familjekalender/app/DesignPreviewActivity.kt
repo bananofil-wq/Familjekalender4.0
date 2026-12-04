@@ -105,14 +105,23 @@ private fun PreviewCalendarHandoffs(theme: CleanVisualTheme, editablePickup: Boo
     val events = remember(today) {
         listOf(SyncEvent("activity", "Simning", today, "17:00", "a", "manual", endTime = "18:00"))
     }
-    var fakeAssignee by remember { mutableStateOf<String?>(null) }
+    val event = events.single()
+    val slot = handoffSlot(event)
+    var pickup by remember(editablePickup, slot) {
+        mutableStateOf(EventHandoff(HandoffTask.PICKUP, if (editablePickup) null else "a", !editablePickup, slot, "1"))
+    }
     var choosePickup by remember { mutableStateOf(false) }
-    val handoffs = remember(events, fakeAssignee) {
-        val slot = handoffSlot(events.single())
-        mapOf("activity" to listOf(
-            EventHandoff(HandoffTask.PICKUP, if (editablePickup) fakeAssignee else "a", !editablePickup, slot, "1"),
-            EventHandoff(HandoffTask.DROPOFF, "b", true, slot, "2"),
-        ))
+    val handoffs = mapOf(event.id to listOf(pickup, EventHandoff(HandoffTask.DROPOFF, "b", true, slot, "2")))
+    val previewStore = remember(event) {
+        object : HandoffEditorStore {
+            override suspend fun load(session: FamilySession, event: SyncEvent) = listOf(pickup)
+            override suspend fun save(session: FamilySession, event: SyncEvent, task: HandoffTask,
+                previous: EventHandoff?, assignee: String?, accepted: Boolean): EventHandoff =
+                EventHandoff(task, assignee, accepted, handoffSlot(event), "demo").also { pickup = it }
+            override suspend fun remove(session: FamilySession, event: SyncEvent, previous: EventHandoff) {
+                pickup = pickup.copy(assignee = null, accepted = false)
+            }
+        }
     }
     CompositionLocalProvider(
         LocalCalendarHandoffs provides handoffs,
@@ -132,12 +141,9 @@ private fun PreviewCalendarHandoffs(theme: CleanVisualTheme, editablePickup: Boo
             cleanVisualTheme = theme,
         )
     }
-    if (choosePickup) AlertDialog(
-        onDismissRequest = { choosePickup = false },
-        title = { Text("Välj hämtare för Simning") },
-        confirmButton = {
-            TextButton(onClick = { fakeAssignee = "b"; choosePickup = false }) { Text("Fråga Robin") }
-        },
+    if (choosePickup) FamilyEventHandoffAction(
+        session, event, members, "a", onlyTask = HandoffTask.PICKUP,
+        onStandaloneDismiss = { choosePickup = false }, store = previewStore,
     )
 }
 

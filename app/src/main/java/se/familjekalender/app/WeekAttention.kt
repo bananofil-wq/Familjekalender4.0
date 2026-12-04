@@ -24,6 +24,7 @@ internal enum class WeekAttentionKind(val label: String) {
 internal data class WeekAttention(
     val kind: WeekAttentionKind, val date: LocalDate, val title: String, val detail: String,
     val event: SyncEvent? = null, val assignPickup: Boolean = false,
+    val openDate: LocalDate = date,
 )
 
 internal fun weekAttention(
@@ -57,8 +58,8 @@ internal fun weekAttention(
         if (before.date !in valid && after.date !in valid) return@mapNotNull null
         if (after.date.isBefore(today)) return@mapNotNull null
         WeekAttention(WeekAttentionKind.MOVED, after.date.takeIf { it in valid } ?: before.date, after.title,
-            "${before.schedule()} → ${after.schedule()}", visible[after.id])
-    }.distinctBy { it.title to it.detail }.toList()
+            "${before.schedule()} → ${after.schedule()}", visible[after.id], openDate = after.date)
+    }.toList()
     return (pickups + overlapping + moved)
         .sortedWith(compareBy<WeekAttention> { it.date }.thenBy { it.kind }.thenBy { it.title })
 }
