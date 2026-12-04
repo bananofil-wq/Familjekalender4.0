@@ -47,9 +47,12 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
             data class Event(val event: CachedEvent) : Item
 
             data class Reminder(val event: CachedEvent) : Item
+
+            data class ReminderPanel(val views: RemoteViews) : Item
         }
 
         private val items = mutableListOf<Item>()
+        private var choice = WidgetThemeColors.ORIGINAL
 
         override fun onCreate() = Unit
 
@@ -59,6 +62,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
 
         override fun onDataSetChanged() {
             items.clear()
+            choice = WidgetThemeColors.savedChoice(context)
             val prefs = context.getSharedPreferences(FamilyCalendarWidget.WIDGET_PREFS, Context.MODE_PRIVATE)
             val family = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE).getString("family_id", null)
             val cached = prefs.getString(FamilyCalendarWidget.cachedRowsPrefKey(widgetId), "[]") ?: "[]"
@@ -98,6 +102,11 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                     time = "", laundry = false, reminder = false, birthday = false, color = 0xFF758595.toInt(),
                 ))
             }
+            if (choice == WidgetThemeColors.SALVIA) {
+                FamilyCalendarWidget.salviaReminderPanel(context, widgetId, today, rows)?.let {
+                    items += Item.ReminderPanel(it)
+                }
+            }
         }
 
         override fun getCount(): Int = items.size
@@ -106,26 +115,29 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
             if (position !in items.indices) {
                 return RemoteViews(context.packageName, R.layout.widget_event_item)
             }
-            // All five photographic widget skins use the same larger, precise
-            // content geometry. Existing Nuvarande/Trä rows remain untouched.
-            val premium = WidgetThemeColors.premiumLook(
-                WidgetThemeColors.savedChoice(context)
-            ) != null
+            val premium = WidgetThemeColors.premiumLook(choice) != null
+            val salvia = choice == WidgetThemeColors.SALVIA
             return when (val item = items[position]) {
                 is Item.Header ->
-                    RemoteViews(context.packageName, if (premium)
-                        R.layout.widget_event_header_premium else R.layout.widget_event_header).apply {
+                    RemoteViews(context.packageName, when {
+                        salvia -> R.layout.widget_salvia_agenda_header
+                        premium -> R.layout.widget_event_header_premium
+                        else -> R.layout.widget_event_header
+                    }).apply {
                         setTextViewText(R.id.widget_list_header, item.text)
                         // Header navigates to the calendar; it is never decorative.
                         setOnClickFillInIntent(R.id.widget_list_header_root, Intent().apply {
                             putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
                         })
-                        WidgetThemeColors.applyHeader(context, this)
+                        if (!salvia) WidgetThemeColors.applyHeader(context, this)
                     }
 
                 is Item.Event ->
-                    RemoteViews(context.packageName, if (premium)
-                        R.layout.widget_event_item_premium else R.layout.widget_event_item).apply {
+                    RemoteViews(context.packageName, when {
+                        salvia -> R.layout.widget_salvia_event
+                        premium -> R.layout.widget_event_item_premium
+                        else -> R.layout.widget_event_item
+                    }).apply {
                         val event = item.event
                         // The launcher requires item-specific fill-in intents on
                         // collection views. Without this, row tap targets are inert.
@@ -163,9 +175,15 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                             R.id.widget_item_time,
                             if (event.time.isBlank()) View.GONE else View.VISIBLE,
                         )
-                        WidgetThemeColors.applyEvent(context, this)
+                        if (salvia) {
+                            setInt(R.id.widget_item_root, "setBackgroundResource",
+                                if (position % 2 == 0) R.drawable.widget_salvia_event_lavender
+                                else R.drawable.widget_salvia_event_peach)
+                        } else WidgetThemeColors.applyEvent(context, this)
                         setInt(R.id.widget_item_accent, "setColorFilter", event.color)
                     }
+
+                is Item.ReminderPanel -> item.views
 
                 is Item.Reminder ->
                     RemoteViews(context.packageName, R.layout.widget_reminder_item).apply {
@@ -194,7 +212,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
 
         override fun getLoadingView(): RemoteViews? = null
 
-        override fun getViewTypeCount(): Int = 3
+        override fun getViewTypeCount(): Int = 4
 
         override fun getItemId(position: Int): Long =
             when (val item = items[position]) {
@@ -204,6 +222,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                     ("event:" + event.who + ":" + event.activity + ":" +
                         event.time + ":" + position).hashCode().toLong()
                 }
+                is Item.ReminderPanel -> Long.MIN_VALUE
                 is Item.Reminder -> {
                     val event = item.event
                     ("reminder:" + event.who + ":" + event.activity + ":" +

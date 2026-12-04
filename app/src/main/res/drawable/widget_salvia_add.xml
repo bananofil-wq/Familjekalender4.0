@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#48FFF7E2">
+    <item android:id="@android:id/mask"><shape android:shape="rectangle"><corners android:radius="11dp" /><gradient android:angle="270" android:startColor="#FFFFFFFF" android:endColor="#FFFFFFFF" /></shape></item>
+    <item><selector android:enterFadeDuration="55" android:exitFadeDuration="100">
+      <item android:state_pressed="true"><layer-list android:paddingMode="stack">
+    <item><shape android:shape="rectangle"><corners android:radius="11dp" /><gradient android:angle="270" android:startColor="#819866" android:endColor="#819866" /></shape></item><item android:top="3dp"><shape android:shape="rectangle"><corners android:radius="11dp" /><gradient android:angle="270" android:startColor="#CADBAE" android:endColor="#A4BD8C" /><stroke android:width="1dp" android:color="#819866" /></shape></item>
+</layer-list></item>
+      <item><layer-list android:paddingMode="stack">
+    <item><shape android:shape="rectangle"><corners android:radius="11dp" /><gradient android:angle="270" android:startColor="#819866" android:endColor="#819866" /></shape></item><item android:bottom="3dp"><shape android:shape="rectangle"><corners android:radius="11dp" /><gradient android:angle="270" android:startColor="#EFF4CD" android:endColor="#CADBAE" /><stroke android:width="1dp" android:color="#FBFFD9" /></shape></item>
+</layer-list></item>
+    </selector></item>
+</ripple>

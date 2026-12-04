@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:id="@+id/widget_week_reminders"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="4dp"
+        android:orientation="vertical"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="11dp"
+        android:background="@drawable/widget_salvia_reminders">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp"
+            android:paddingBottom="5dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="8dp"
+                android:src="@drawable/widget_bell_icon"
+                android:tint="#344F3B"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/widget_week_reminders_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Veckans påminnelser"
+                android:textColor="#243C2C"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:textAlignment="center" />
+
+            <TextView
+                android:id="@+id/widget_week_reminders_week"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:paddingLeft="1dp"
+                android:paddingRight="1dp"
+                android:text="V46"
+                android:textColor="#385140"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+        android:includeFontPadding="false"
+        android:textAlignment="center" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_birthday_1"
+            android:textColor="#293F30"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_birthday_2"
+            android:textColor="#293F30"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_private_reminder_1"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#503665"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_private_reminder_2"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#503665"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_private_reminder_more"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#503665"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_persistent_reminder_1"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#37412C"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_persistent_reminder_2"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#37412C"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_persistent_reminder_more"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#3F4A29"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_week_reminder_empty"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line"
+            android:textColor="#405140"
+            android:text="Inga påminnelser denna vecka"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_week_reminder_1"
+            android:textColor="#293F30"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line" />
+        <TextView
+            android:id="@+id/widget_week_reminder_2"
+            android:textColor="#293F30"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line" />
+        <TextView
+            android:id="@+id/widget_week_reminder_3"
+            android:textColor="#293F30"
+            style="@style/WidgetWeekReminderText"
+            android:background="@drawable/widget_salvia_reminder_line" />
+
+        <TextView
+            android:id="@+id/widget_week_reminder_more"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="13dp"
+            android:paddingTop="5dp"
+            android:textColor="#3F4A29"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            android:maxLines="1"
+        android:gravity="center"
+        android:textAlignment="center" />
+    </LinearLayout>
