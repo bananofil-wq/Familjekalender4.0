@@ -316,7 +316,7 @@ object SupabaseSync {
     ): List<SyncEvent> = loadCalendarEvents(session, null, null, includePending, fresh)
 
     internal suspend fun loadWidgetEvents(session: FamilySession, from: LocalDate, through: LocalDate): List<SyncEvent> =
-        loadCalendarEvents(session, from, through, includePending = true, fresh = false)
+        loadCalendarEvents(session, from, through, includePending = true, fresh = true)
 
     private suspend fun loadCalendarEvents(
         session: FamilySession, from: LocalDate?, through: LocalDate?, includePending: Boolean, fresh: Boolean,
@@ -353,43 +353,39 @@ object SupabaseSync {
                         )
                     )
                     repeat(page.length()) { index ->
-                        val row = page.getJSONObject(index)
-                        val zoned =
-                            OffsetDateTime.parse(row.getString("starts_at"))
-                                .atZoneSameInstant(STOCKHOLM)
-                        val endZoned =
-                            if (row.isNull("ends_at")) null
-                            else
-                                runCatching {
-                                    OffsetDateTime.parse(row.getString("ends_at"))
-                                        .atZoneSameInstant(STOCKHOLM)
-                                }
-                                    .getOrNull()
-                        val source = row.optString("source", "manual")
-                        val noTime = source.lowercase().contains("no_time")
-                        add(
-                            SyncEvent(
-                                id = row.getString("id"),
-                                title = row.getString("title"),
-                                date = zoned.toLocalDate(),
-                                time = if (noTime) "" else EVENT_CLOCK.format(zoned),
-                                memberId =
-                                    if (row.isNull("member_id")) ALL_FAMILY_MEMBER_ID
-                                    else row.getString("member_id"),
-                                source = source,
-                                endDate = if (noTime) null else endZoned?.toLocalDate(),
-                                endTime =
-                                    if (noTime) null
-                                    else endZoned?.let { EVENT_CLOCK.format(it) },
-                                seriesId =
-                                    if (row.isNull("series_id")) null else row.getString("series_id"),
-                            )
-                        )
+                        add(parseCalendarEventRow(page.getJSONObject(index)))
                     }
                     offset += page.length()
                 } while (page.length() == pageSize)
             }
         }
+
+    private fun parseCalendarEventRow(row: JSONObject): SyncEvent {
+        val zoned = OffsetDateTime.parse(row.getString("starts_at")).atZoneSameInstant(STOCKHOLM)
+        val ends = if (row.isNull("ends_at")) null else runCatching {
+            OffsetDateTime.parse(row.getString("ends_at")).atZoneSameInstant(STOCKHOLM)
+        }.getOrNull()
+        val source = row.optString("source", "manual")
+        val noTime = source.contains("no_time", ignoreCase = true)
+        return SyncEvent(
+            id = row.getString("id"),
+            title = row.getString("title"),
+            date = zoned.toLocalDate(),
+            time = if (noTime) "" else EVENT_CLOCK.format(zoned),
+            memberId = if (row.isNull("member_id")) ALL_FAMILY_MEMBER_ID else row.getString("member_id"),
+            source = source,
+            endDate = if (noTime) null else ends?.toLocalDate(),
+            endTime = if (noTime) null else ends?.let { EVENT_CLOCK.format(it) },
+            seriesId = if (row.isNull("series_id")) null else row.getString("series_id"),
+        )
+    }
+
+    private fun publishSavedCalendarRow(session: FamilySession, row: JSONObject) {
+        // The calendar operation already succeeded. A launcher failure must not
+        // turn a confirmed save into an apparent failure that the user retries.
+        runCatching { WidgetCalendarLocalUpdates.publish(session, parseCalendarEventRow(row)) }
+            .onFailure { android.util.Log.w("FamilyCalendarWidget", "Could not render saved activity", it) }
+    }
 
     suspend fun addReminder(
         session: FamilySession,
@@ -542,13 +538,14 @@ object SupabaseSync {
                 "/rest/v1/calendar_events?id=eq.$eventId&family_id=eq.${session.id}$seriesMatch",
                 body,
                 session.code,
-                preferRepresentation = expectedSeriesId != null,
+                preferRepresentation = true,
             )
-            if (expectedSeriesId != null) {
-                check(JSONArray(response).length() == 1) {
-                    "Tillfället finns inte längre i serien. Öppna kalendern igen."
-                }
+            val saved = JSONArray(response)
+            check(saved.length() == 1) {
+                if (expectedSeriesId != null) "Tillfället finns inte längre i serien. Öppna kalendern igen."
+                else "Aktiviteten finns inte längre. Öppna kalendern igen."
             }
+            publishSavedCalendarRow(session, saved.getJSONObject(0))
         }
 
     suspend fun updateEventSeriesId(
@@ -1064,6 +1061,7 @@ object SupabaseSync {
         require(table in setOf("calendar_events", "shopping_items", "todo_items"))
         if (OfflineMutationQueue.shouldQueue()) {
             OfflineMutationQueue.enqueue(session, table, body)
+            if (table == "calendar_events") publishSavedCalendarRow(session, body)
             return
         }
         try {
@@ -1075,6 +1073,7 @@ object SupabaseSync {
             OfflineMutationQueue.markNetworkFailure()
             OfflineMutationQueue.enqueue(session, table, body)
         }
+        if (table == "calendar_events") publishSavedCalendarRow(session, body)
     }
 
     internal suspend fun replayOfflineCreation(

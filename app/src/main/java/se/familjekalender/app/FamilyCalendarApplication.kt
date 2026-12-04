@@ -18,6 +18,7 @@ class FamilyCalendarApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        WidgetCalendarLocalUpdates.initialize(this)
         OfflineMutationQueue.initialize(this)
         FamilyNotificationChannels.ensureCreated(this)
         FamilyEventPopup.initialize(this)
