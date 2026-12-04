@@ -520,7 +520,17 @@ private fun SyncedApp(
         remember(personalLayoutRevision) { PersonalLayoutStore.activeProfile(appPrefs) }
     var members by remember { mutableStateOf(emptyList<SyncMember>()) }
     var shopping by remember { mutableStateOf(emptyList<SyncShoppingItem>()) }
-    var events by remember { mutableStateOf(emptyList<SyncEvent>()) }
+    var events by remember(session) { mutableStateOf(emptyList<SyncEvent>()) }
+    val localWritesAtEntry = remember(session) { calendarLocalWrites.revision.value }
+    LaunchedEffect(session) {
+        var seen = localWritesAtEntry
+        calendarLocalWrites.revision.collect { latest ->
+            if (latest > seen) {
+                events = calendarLocalWrites.mergeAfter(session, seen, events)
+                seen = latest
+            }
+        }
+    }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var selectedTab by remember { mutableIntStateOf(if (initialTab in 0..5) initialTab else 0) }
 
@@ -630,13 +640,14 @@ private fun SyncedApp(
         if (!loadedFromNetwork) {
             cached.first?.let { members = it }
             cached.second?.let { shopping = it }
-            cached.third?.let { events = it }
+            cached.third?.let { events = calendarLocalWrites.mergeAfter(session, localWritesAtEntry, it) }
         }
     }
 
     val refreshLock = remember(session.id) { kotlinx.coroutines.sync.Mutex() }
     suspend fun refresh(fresh: Boolean = true) {
         refreshLock.lock()
+        val calendarReadRevision = calendarLocalWrites.revision.value
         try {
             runCatching {
                 val (latestMembers, latestShopping, cloudEvents) = kotlinx.coroutines.coroutineScope {
@@ -646,11 +657,12 @@ private fun SyncedApp(
                     val calendar = async { SupabaseSync.loadEvents(session, includePending = false, fresh = fresh) }
                     Triple(family.await(), shopping.await(), calendar.await())
                 }
-                val latestEvents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val fetchedEvents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val loadedEvents =
                         (cloudEvents + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
                     RecurringScheduleSync.filterPausedScheduleEvents(session, loadedEvents)
                 }
+                val latestEvents = calendarLocalWrites.mergeAfter(session, calendarReadRevision, fetchedEvents)
                 val saveMembers = !loadedFromNetwork || members != latestMembers
                 val saveShopping = !loadedFromNetwork || shopping != latestShopping
                 val saveEvents = !loadedFromNetwork || events != latestEvents
@@ -688,7 +700,9 @@ private fun SyncedApp(
                     }
                     saved.first?.let { members = it }
                     saved.second?.let { shopping = it }
-                    saved.third?.let { events = it }
+                    if (!loadedFromNetwork) {
+                        saved.third?.let { events = calendarLocalWrites.mergeAfter(session, localWritesAtEntry, it) }
+                    }
                     message = "Synkfel: Visar senast sparade uppgifter."
                 }
         } finally {
@@ -1553,7 +1567,9 @@ private fun SyncedApp(
                     )
                 }
             }
-            refresh()
+            // The save has already reached the local calendar and widget. A slow
+            // refresh of shopping/members/history must not keep this dialog open.
+            scope.launch { refresh() }
             FamilyCalendarWidget.enqueueRefresh(context)
             showAddEvent = false
             familyAiDraft = null
