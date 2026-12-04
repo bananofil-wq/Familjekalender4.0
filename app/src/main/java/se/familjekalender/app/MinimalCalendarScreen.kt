@@ -539,6 +539,7 @@ internal fun MinimalCalendarScreen(
         CleanSummaryDialog(
             kind = detail,
             selectedDate = selectedDate,
+            today = today,
             weekStart = weekStart,
             weekEnd = weekEnd,
             dayActivities = selectedDayActivities,
@@ -2228,6 +2229,7 @@ private fun CleanSummaryTile(
 private fun CleanSummaryDialog(
     kind: CleanSummaryKind,
     selectedDate: LocalDate,
+    today: LocalDate,
     weekStart: LocalDate,
     weekEnd: LocalDate,
     dayActivities: List<SyncEvent>,
@@ -2261,6 +2263,24 @@ private fun CleanSummaryDialog(
 
 
     val designerTheme = LocalCleanVisualTheme.current
+    val openPickup = LocalOpenAgendaPickup.current
+    val attention = if (kind == CleanSummaryKind.WEEK) {
+        val changes = LocalWeekCalendarChanges.current
+        val handoffs = LocalCalendarHandoffs.current
+        val names = LocalCalendarHandoffNames.current
+        remember(weekActivities, conflicts, changes, handoffs, names, today, weekStart, weekEnd) {
+            weekAttention(weekActivities, conflicts, changes, handoffs, names, today, weekStart, weekEnd)
+        }
+    } else emptyList()
+    val openAttention: (WeekAttention) -> Unit = { item ->
+        val event = item.event
+        onSelectDate(event?.date ?: item.date)
+        onDismiss()
+        if (event != null) {
+            if (item.assignPickup && openPickup != null) openPickup(event)
+            else onOpenEvent(event)
+        }
+    }
     if (isDesignedCleanTheme(designerTheme)) {
         DesignedCleanSummaryDialog(
             theme = designerTheme,
@@ -2274,6 +2294,8 @@ private fun CleanSummaryDialog(
                 CleanSummaryKind.CONFLICTS -> emptyList()
             },
             conflicts = conflicts,
+            attention = attention,
+            onAttentionClick = openAttention,
             members = memberById,
             locale = locale,
             onDismiss = onDismiss,
@@ -2315,6 +2337,8 @@ private fun CleanSummaryDialog(
                     }
 
                     CleanSummaryKind.WEEK -> {
+                        WeekAttentionSection(attention, locale, Color.White, CleanMuted, CleanPurpleBright,
+                            CleanBorder, openAttention)
                         if (weekActivities.isEmpty()) {
                             CleanSummaryEmpty("Inga kommande aktiviteter den här veckan.")
                         } else {

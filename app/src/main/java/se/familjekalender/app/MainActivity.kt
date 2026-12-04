@@ -910,6 +910,7 @@ private fun SyncedApp(
                             } else null
                         ),
                         LocalAgendaWaitingForSync provides waitingForCalendarSync,
+                        LocalWeekCalendarChanges provides calendarChanges?.changes.orEmpty(),
                     ) {
                         when (mode) {
                             UiLayoutMode.MINIMAL ->

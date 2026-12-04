@@ -41,6 +41,8 @@ internal fun DesignedCleanSummaryDialog(
     kind: String,
     events: List<SyncEvent>,
     conflicts: List<CalendarConflict>,
+    attention: List<WeekAttention>,
+    onAttentionClick: (WeekAttention) -> Unit,
     members: Map<String, SyncMember>,
     locale: Locale,
     onDismiss: () -> Unit,
@@ -74,6 +76,10 @@ internal fun DesignedCleanSummaryDialog(
                 Modifier.fillMaxWidth().heightIn(max = 515.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (kind == "WEEK") {
+                    WeekAttentionSection(attention, locale, spec.text, spec.muted, spec.accentStrong,
+                        spec.border, onAttentionClick)
+                }
                 if (kind == "CONFLICTS") {
                     if (conflicts.isEmpty()) {
                         Text("Inga kommande krockar den här veckan.", color = spec.muted, fontSize = 13.sp)
