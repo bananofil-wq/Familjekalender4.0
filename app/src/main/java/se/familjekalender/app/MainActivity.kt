@@ -80,6 +80,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -624,11 +625,18 @@ private fun SyncedApp(
 
     suspend fun refresh() {
         runCatching {
-            val latestMembers = SupabaseSync.loadMembers(session)
-            val latestShopping = SupabaseSync.loadShopping(session)
-            val cloudEvents = SupabaseSync.loadEvents(session, includePending = false)
-            val loadedEvents = (cloudEvents + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
-            val latestEvents = RecurringScheduleSync.filterPausedScheduleEvents(session, loadedEvents)
+            val (latestMembers, latestShopping, cloudEvents) = kotlinx.coroutines.coroutineScope {
+                // Reads are independent. Wait for the slowest read, not all three in sequence.
+                val family = async { SupabaseSync.loadMembers(session) }
+                val shopping = async { SupabaseSync.loadShopping(session) }
+                val calendar = async { SupabaseSync.loadEvents(session, includePending = false) }
+                Triple(family.await(), shopping.await(), calendar.await())
+            }
+            val latestEvents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val loadedEvents =
+                    (cloudEvents + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
+                RecurringScheduleSync.filterPausedScheduleEvents(session, loadedEvents)
+            }
             members = latestMembers
             shopping = latestShopping
             events = latestEvents
@@ -652,6 +660,7 @@ private fun SyncedApp(
                 if (message.startsWith("Synkfel:")) message = ""
             }
             .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
                 // Show offline items created since the last successful network refresh.
                 val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     Triple(

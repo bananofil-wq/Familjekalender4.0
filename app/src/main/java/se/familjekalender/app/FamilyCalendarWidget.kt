@@ -178,6 +178,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 val old = prefs.getString(cachedSummaryPrefKey(widgetId), null)
                 val values = old?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
                     ?: org.json.JSONObject()
+                if (values.optString(key) == label) return@forEach
                 values.put(key, label)
                 prefs.edit().putString(cachedSummaryPrefKey(widgetId), values.toString()).apply()
                 // A partial RemoteViews update MUST use the layout currently
@@ -202,6 +203,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun enqueueRefresh(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, FamilyCalendarWidget::class.java)
+            if (manager.getAppWidgetIds(component).isEmpty()) return
             val request =
                 OneTimeWorkRequestBuilder<FamilyCalendarWidgetWorker>()
                     .build()

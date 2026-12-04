@@ -65,4 +65,35 @@ class CalendarConflictAnalyzerTest {
         val b = event("b", day, "16:30", "17:30", source = "laundry", title = "Tvätt")
         assertEquals(1, analyzeCalendarConflicts(listOf(a, b), listOf(hugo), day).size)
     }
+
+    @Test fun `history scan agrees with selected day scans`() {
+        val records = listOf(
+            event("evening", day, "22:00", "02:00", endDate = next),
+            event("early", next, "01:00", "03:00"),
+            event("family", next, "01:00", "04:00", memberId = ALL_FAMILY_MEMBER_ID),
+            event("viggo", next, "02:30", "04:30", memberId = "v"),
+            event("later", day.plusDays(2), "01:00", "03:00"),
+        ).reversed()
+        val members = listOf(hugo, viggo)
+        val byDay = (0L..2L).flatMap { analyzeCalendarConflicts(records, members, day.plusDays(it)) }
+        assertEquals(byDay, analyzeCalendarConflicts(records, members))
+        assertTrue(byDay.isNotEmpty())
+    }
+
+    @Test fun `activity remains active on a distant date provided by another event`() {
+        val distant = day.plusDays(400)
+        val spanning = event("long", day, "07:00", "18:00", endDate = distant)
+        val end = event("end", distant, "17:00", "19:00", endDate = distant)
+        val wholeHistory = analyzeCalendarConflicts(listOf(end, spanning), listOf(hugo))
+        assertEquals(1, wholeHistory.size)
+        assertEquals(distant, wholeHistory.single().date)
+    }
+
+    @Test fun `events expiring before a gap do not leak into later dates`() {
+        val distant = day.plusDays(300)
+        val evening = event("past", day, "23:00", "05:00", endDate = next)
+        val late = event("future", distant, "01:00", "04:00", endDate = distant)
+        assertTrue(analyzeCalendarConflicts(listOf(late, evening), listOf(hugo)).isEmpty())
+    }
+
 }

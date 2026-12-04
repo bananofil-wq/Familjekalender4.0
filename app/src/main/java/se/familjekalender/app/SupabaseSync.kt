@@ -12,6 +12,7 @@ import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ private const val SUPABASE_URL = "https://zigychfkpgypjuovgyqq.supabase.co"
 private const val SUPABASE_ANON_KEY =
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InppZ3ljaGZrcGd5cGp1b3ZneXFxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2NTI2NzQsImV4cCI6MjEwNDIyODY3NH0.dN4zZ78EDYjPOpQ4-nj21tnFOJG21Hj7dXpm69AuEQc"
 private val STOCKHOLM = ZoneId.of("Europe/Stockholm")
+private val EVENT_CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 internal const val ALL_FAMILY_MEMBER_ID = "__all_family__"
 
 data class FamilySession(val id: String, val name: String, val code: String)
@@ -300,55 +302,53 @@ object SupabaseSync {
             // previously dropped newer weekly occurrences from the widget.
             // Fetch every page in a stable order so the calendar and widget both
             // receive the current week's real stored occurrences.
-            val array = JSONArray()
-            var offset = 0
             val pageSize = 500
-            do {
-                val page = JSONArray(
-                    request(
-                        "GET",
-                        "/rest/v1/calendar_events?select=id,title,starts_at,ends_at,member_id,source,series_id&family_id=eq.${session.id}&order=starts_at.asc,id.asc&limit=$pageSize&offset=$offset",
-                        familyCode = session.code,
-                    )
-                )
-                for (index in 0 until page.length()) array.put(page.getJSONObject(index))
-                offset += page.length()
-            } while (page.length() == pageSize)
             buildList {
-                repeat(array.length()) {
-                    val row = array.getJSONObject(it)
-                    val zoned =
-                        OffsetDateTime.parse(row.getString("starts_at"))
-                            .atZoneSameInstant(STOCKHOLM)
-                    val endZoned =
-                        if (row.isNull("ends_at")) null
-                        else
-                            runCatching {
-                                OffsetDateTime.parse(row.getString("ends_at"))
-                                    .atZoneSameInstant(STOCKHOLM)
-                            }
-                                .getOrNull()
-                    val source = row.optString("source", "manual")
-                    val noTime = source.lowercase().contains("no_time")
-                    add(
-                        SyncEvent(
-                            id = row.getString("id"),
-                            title = row.getString("title"),
-                            date = zoned.toLocalDate(),
-                            time = if (noTime) "" else "%02d:%02d".format(zoned.hour, zoned.minute),
-                            memberId =
-                                if (row.isNull("member_id")) ALL_FAMILY_MEMBER_ID
-                                else row.getString("member_id"),
-                            source = source,
-                            endDate = if (noTime) null else endZoned?.toLocalDate(),
-                            endTime =
-                                if (noTime) null
-                                else endZoned?.let { "%02d:%02d".format(it.hour, it.minute) },
-                            seriesId =
-                                if (row.isNull("series_id")) null else row.getString("series_id"),
+                var offset = 0
+                do {
+                    val page = JSONArray(
+                        request(
+                            "GET",
+                            "/rest/v1/calendar_events?select=id,title,starts_at,ends_at,member_id,source,series_id&family_id=eq.${session.id}&order=starts_at.asc,id.asc&limit=$pageSize&offset=$offset",
+                            familyCode = session.code,
                         )
                     )
-                }
+                    repeat(page.length()) { index ->
+                        val row = page.getJSONObject(index)
+                        val zoned =
+                            OffsetDateTime.parse(row.getString("starts_at"))
+                                .atZoneSameInstant(STOCKHOLM)
+                        val endZoned =
+                            if (row.isNull("ends_at")) null
+                            else
+                                runCatching {
+                                    OffsetDateTime.parse(row.getString("ends_at"))
+                                        .atZoneSameInstant(STOCKHOLM)
+                                }
+                                    .getOrNull()
+                        val source = row.optString("source", "manual")
+                        val noTime = source.lowercase().contains("no_time")
+                        add(
+                            SyncEvent(
+                                id = row.getString("id"),
+                                title = row.getString("title"),
+                                date = zoned.toLocalDate(),
+                                time = if (noTime) "" else EVENT_CLOCK.format(zoned),
+                                memberId =
+                                    if (row.isNull("member_id")) ALL_FAMILY_MEMBER_ID
+                                    else row.getString("member_id"),
+                                source = source,
+                                endDate = if (noTime) null else endZoned?.toLocalDate(),
+                                endTime =
+                                    if (noTime) null
+                                    else endZoned?.let { EVENT_CLOCK.format(it) },
+                                seriesId =
+                                    if (row.isNull("series_id")) null else row.getString("series_id"),
+                            )
+                        )
+                    }
+                    offset += page.length()
+                } while (page.length() == pageSize)
             }.let { cloud ->
                 if (includePending) (cloud + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id } else cloud
             }
