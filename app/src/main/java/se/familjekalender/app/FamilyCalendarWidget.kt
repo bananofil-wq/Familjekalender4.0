@@ -298,27 +298,24 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             val serviceIntent =
                 Intent(context, FamilyCalendarWidgetService::class.java).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    data = Uri.parse(
-                        widgetListIdentity(
-                            appWidgetId,
-                            theme,
-                            WidgetThemeColors.revision(context),
-                        )
+                    val identity = widgetListIdentity(
+                        appWidgetId, theme, WidgetThemeColors.revision(context),
                     )
+                    // Invalidate any host-side cached rows from the older click binding.
+                    data = Uri.parse(if (salvia) "$identity&tapRoute=2" else identity)
                 }
             views.setRemoteAdapter(R.id.widget_event_list, serviceIntent)
 
-            // Collection items need BOTH a mutable activity PendingIntent
-            // template and an item-level fill-in Intent. The old broadcast
-            // template was never filled in, so tapping an agenda row did nothing.
-            // Explicit activity intents navigate correctly from Pixel Launcher.
-            val templateIntent =
-                Intent(context, if (salvia) WidgetSalviaNavigation::class.java else MainActivity::class.java).apply {
-                    action = Intent.ACTION_VIEW
-                    data = Uri.parse("familjekalender://widget/event/$appWidgetId")
-                    putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
-                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                }
+            // Deliver the widget click directly to a visible Activity rather than
+            // routing it through the old no-display activity.
+            val templateIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                val route = if (salvia) "salvia" else "event"
+                data = Uri.parse("familjekalender://widget/$route/$appWidgetId")
+                putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                if (salvia) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             val templatePending =
                 PendingIntent.getActivity(
                     context,
@@ -402,6 +399,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                             title = cleaned,
                             time = row.optString("time"),
                             person = row.optString("who"),
+                            eventId = row.optString("eventId").takeIf { it.isNotBlank() },
                         )
                     )
                 }
@@ -667,9 +665,19 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 if (hasMore) "+${preview.extraCount} fler i kalendern  ›" else "",
             )
 
-            bindReminder(R.id.widget_week_reminders_title, 1_020)
-            bindReminder(R.id.widget_week_reminders_week, 1_026)
-            rowIds.forEachIndexed { index, viewId -> bindReminder(viewId, 1_021 + index) }
+            if (inCollection) {
+                // In Salvia the whole heading (including the bell) and the
+                // empty-week message both offer a way into the calendar.
+                bindReminder(R.id.widget_salvia_reminder_summary, 1_020)
+                bindReminder(R.id.widget_week_reminder_empty, 1_028)
+            } else {
+                bindReminder(R.id.widget_week_reminders_title, 1_020)
+                bindReminder(R.id.widget_week_reminders_week, 1_026)
+            }
+            rowIds.forEachIndexed { index, viewId ->
+                val eventId = if (inCollection) preview.visible.getOrNull(index)?.eventId else null
+                bindReminder(viewId, 1_021 + index, eventId = eventId)
+            }
             bindReminder(R.id.widget_week_reminder_more, 1_025)
             return visible
         }

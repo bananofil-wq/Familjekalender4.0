@@ -209,8 +209,27 @@ class MainActivity : ComponentActivity() {
     private var widgetQuickAddRequestId by mutableIntStateOf(0)
     private var requestedEventId by mutableStateOf<String?>(null)
 
+    private fun openSalviaPrivateInbox(source: Intent): Boolean {
+        val link = source.data ?: return false
+        if (source.action != Intent.ACTION_VIEW || link.scheme != "familjekalender" ||
+            link.host != "widget" || link.pathSegments.firstOrNull() != "salvia" ||
+            !source.getBooleanExtra(WidgetQuickAddActivity.EXTRA_PRIVATE_INBOX, false)
+        ) return false
+        // Preserve the actual private inbox destination. The inbox itself
+        // checks the current family and only loads reminders for this device.
+        startActivity(Intent(this, WidgetQuickAddActivity::class.java).apply {
+            putExtra(WidgetQuickAddActivity.EXTRA_PRIVATE_INBOX, true)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        })
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (openSalviaPrivateInbox(intent)) {
+            finish()
+            return
+        }
         widgetOpenTab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         intent.getStringExtra(EXTRA_OPEN_EVENT_ID)?.let { eventId ->
             requestedEventId = "calendar:" + eventId + "#" + widgetOpenRequestId
@@ -242,6 +261,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (openSalviaPrivateInbox(intent)) return
         setIntent(intent)
         widgetOpenTab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         // Repeated taps on the same widget shortcut must always navigate again.
