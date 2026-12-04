@@ -123,6 +123,7 @@ private fun PreviewCalendarHandoffs(theme: CleanVisualTheme) {
             members = members,
             onAdd = {},
             onEdit = {},
+            onOpenSettings = {},
             onOpenLocation = {},
             cleanVisualTheme = theme,
         )
