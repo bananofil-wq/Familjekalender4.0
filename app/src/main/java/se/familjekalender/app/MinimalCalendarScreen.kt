@@ -498,6 +498,19 @@ internal fun MinimalCalendarScreen(
 
             Spacer(Modifier.height(12.dp))
 
+            CleanDayAgendaCard(
+                selectedDate = selectedDate,
+                today = today,
+                events = selectedDayActivities,
+                locale = locale,
+                onShowAll = { summaryDetail = CleanSummaryKind.TODAY },
+                onOpenEvent = { event ->
+                    if (event.source == "sportadmin") openedEvent = event else onEdit(event)
+                },
+            )
+
+            Spacer(Modifier.height(12.dp))
+
             CleanWeatherCard(
                 weather = weather,
                 loading = weatherLoading,
@@ -2223,7 +2236,7 @@ private fun CleanSummaryDialog(
 ) {
     val title =
         when (kind) {
-            CleanSummaryKind.TODAY -> "Idag"
+            CleanSummaryKind.TODAY -> "Dagens agenda"
             CleanSummaryKind.WEEK -> "Veckan"
             CleanSummaryKind.CONFLICTS -> "Krockar"
             CleanSummaryKind.REMINDERS -> "Påminnelser"
@@ -2647,11 +2660,11 @@ private fun CleanSummaryEventRow(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    cleanEventTitle(event).removePrefix("🔔").trim(),
+                    eventLabelWithHandoffs(event, cleanEventTitle(event).removePrefix("🔔").trim()),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = eventTitleMaxLines(event),
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(memberName, color = CleanMuted, fontSize = 9.sp)
@@ -3445,6 +3458,88 @@ private fun CleanAssistantCard(
                 tint = Color.White.copy(alpha = .32f),
                 modifier = Modifier.size(17.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun CleanDayAgendaCard(
+    selectedDate: LocalDate,
+    today: LocalDate,
+    events: List<SyncEvent>,
+    locale: Locale,
+    onShowAll: () -> Unit,
+    onOpenEvent: (SyncEvent) -> Unit,
+) {
+    val spec = LocalCleanThemeSpec.current
+    val current = LocalCleanVisualTheme.current == CleanVisualTheme.CURRENT
+    val shape = RoundedCornerShape(if (current) 26.dp else spec.cardRadius)
+    val heading =
+        if (selectedDate == today) "Dagens agenda"
+        else selectedDate.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale))
+            .replaceFirstChar { it.uppercase(locale) }
+    val maxPreviewRows = 3
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    if (current) listOf(Color(0xDB25232D), Color(0xEC19171F))
+                    else listOf(spec.panelTop, spec.panelMid, spec.panelBottom)
+                )
+            )
+            .border(1.dp, if (current) Color.White.copy(alpha = .26f) else spec.border, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(heading, color = spec.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        if (events.isEmpty()) {
+            Text(
+                "Inga aktiviteter planerade",
+                color = spec.muted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 5.dp, bottom = 2.dp),
+            )
+        } else {
+            events.take(maxPreviewRows).forEach { event ->
+                HorizontalDivider(color = spec.border)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(onClickLabel = "Öppna aktivitet") { onOpenEvent(event) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        cleanEventTime(event).takeIf { event.time.isNotBlank() } ?: "Hela dagen",
+                        modifier = Modifier.widthIn(max = 86.dp),
+                        color = spec.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        eventLabelWithHandoffs(event, cleanEventTitle(event)),
+                        modifier = Modifier.weight(1f),
+                        color = spec.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = spec.muted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            if (events.size > maxPreviewRows) {
+                TextButton(onClick = onShowAll) {
+                    Text("Visa alla ${events.size} aktiviteter", color = spec.accentStrong)
+                }
+            }
         }
     }
 }
