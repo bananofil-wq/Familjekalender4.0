@@ -96,7 +96,10 @@ object SupabaseSync {
 
     private val memberReads = FamilyReadCoordinator<FamilySession, List<SyncMember>>()
     private val shoppingReads = FamilyReadCoordinator<FamilySession, List<SyncShoppingItem>>()
-    private val eventReads = FamilyReadCoordinator<Triple<FamilySession, LocalDate?, LocalDate?>, List<SyncEvent>>()
+    private data class CalendarReadKey(
+        val session: FamilySession, val from: LocalDate?, val through: LocalDate?, val localRevision: Long,
+    )
+    private val eventReads = FamilyReadCoordinator<CalendarReadKey, List<SyncEvent>>()
 
     suspend fun loadMembers(session: FamilySession, fresh: Boolean = false): List<SyncMember> =
         if (fresh) fetchMembers(session) else memberReads.read(session) { fetchMembers(session) }
@@ -322,7 +325,9 @@ object SupabaseSync {
         session: FamilySession, from: LocalDate?, through: LocalDate?, includePending: Boolean, fresh: Boolean,
     ): List<SyncEvent> {
         val cloud = if (fresh) fetchCalendarEvents(session, from, through)
-            else eventReads.read(Triple(session, from, through)) { fetchCalendarEvents(session, from, through) }
+            else eventReads.read(CalendarReadKey(session, from, through, calendarLocalWrites.revision.value)) {
+                fetchCalendarEvents(session, from, through)
+            }
         if (!includePending) return cloud
         return withContext(Dispatchers.IO) {
             val pending = OfflineMutationQueue.pendingEvents(session)
@@ -397,8 +402,11 @@ object SupabaseSync {
     private fun publishSavedCalendarRow(session: FamilySession, row: JSONObject) {
         // The calendar operation already succeeded. A launcher failure must not
         // turn a confirmed save into an apparent failure that the user retries.
-        runCatching { WidgetCalendarLocalUpdates.publish(session, parseCalendarEventRow(row)) }
-            .onFailure { android.util.Log.w("FamilyCalendarWidget", "Could not render saved activity", it) }
+        runCatching {
+            val event = parseCalendarEventRow(row)
+            calendarLocalWrites.saved(session, event)
+            WidgetCalendarLocalUpdates.publish(session, event)
+        }.onFailure { android.util.Log.w("FamilyCalendar", "Could not render saved activity", it) }
     }
 
     suspend fun addReminder(

@@ -84,8 +84,14 @@ internal object WidgetCalendarLocalUpdates {
             } else null
             val next = JSONArray()
             widgetRowsAfterSave(oldRows, saved.id, row) { it.optString("eventId") }.forEach { next.put(it) }
+            val serialized = next.toString()
+            if (storedFamily == session.id && serialized == previous.toString()) return@forEach
             if (storedFamily != session.id) edit.remove(FamilyCalendarWidget.cachedSummaryPrefKey(id))
-            edit.putString(familyKey, session.id).putString(rowsKey, next.toString())
+            // Some launchers keep a bound ListView's old row content even after
+            // notifyAppWidgetViewDataChanged(). A local save gets a fresh adapter.
+            val revisionKey = FamilyCalendarWidget.localDataRevisionPrefKey(id)
+            edit.putString(familyKey, session.id).putString(rowsKey, serialized)
+                .putLong(revisionKey, prefs.getLong(revisionKey, 0L) + 1L)
             changed = true
         }
         if (!changed || !isCurrentFamily(context, session)) return
