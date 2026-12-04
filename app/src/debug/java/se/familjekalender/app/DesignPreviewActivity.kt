@@ -74,6 +74,8 @@ private fun PreviewScreen(screen: String) {
                         "shopping" -> PreviewShopping()
                         "todo" -> PreviewTodo()
                         "settings" -> PreviewSettings()
+                        "handoff_premium" -> PreviewCalendarHandoffs(CleanVisualTheme.OAK_WOOD)
+                        "handoff_designed" -> PreviewCalendarHandoffs(CleanVisualTheme.MIDNIGHT_GOLD)
                         else -> ExactCalendarScreen(
                             selectedDate = selectedDate,
                             onSelect = { selectedDate = it },
@@ -87,6 +89,43 @@ private fun PreviewScreen(screen: String) {
                 }
             }
         }
+    }
+}
+
+/** Synthetic calendar QA entry point; no login, backend data or real recipients. */
+@Composable
+private fun PreviewCalendarHandoffs(theme: CleanVisualTheme) {
+    val today = remember { LocalDate.now() }
+    var selectedDate by remember { mutableStateOf(today) }
+    val session = remember { FamilySession("00000000-0000-4000-8000-000000000001", "Testfamilj", "") }
+    val members = remember {
+        listOf(SyncMember("a", "Alex", "Vuxen", 0xFF16A8FF), SyncMember("b", "Robin", "Vuxen", 0xFF08DEA0))
+    }
+    val events = remember(today) {
+        listOf(SyncEvent("activity", "Simning", today, "17:00", "a", "manual", endTime = "18:00"))
+    }
+    val handoffs = remember(events) {
+        val slot = handoffSlot(events.single())
+        mapOf("activity" to listOf(
+            EventHandoff(HandoffTask.PICKUP, "a", true, slot, "1"),
+            EventHandoff(HandoffTask.DROPOFF, "b", true, slot, "2"),
+        ))
+    }
+    CompositionLocalProvider(
+        LocalCalendarHandoffs provides handoffs,
+        LocalCalendarHandoffNames provides mapOf("a" to "Alex", "b" to "Robin"),
+    ) {
+        MinimalCalendarScreen(
+            session = session,
+            selectedDate = selectedDate,
+            onSelect = { selectedDate = it },
+            events = events,
+            members = members,
+            onAdd = {},
+            onEdit = {},
+            onOpenLocation = {},
+            cleanVisualTheme = theme,
+        )
     }
 }
 

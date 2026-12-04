@@ -17,6 +17,7 @@ import org.json.JSONObject
 class FamilyListNotificationServiceExtension : INotificationServiceExtension {
     override fun onNotificationReceived(event: INotificationReceivedEvent) {
         FamilyListPushRefresh.onIncomingPush(event.context, event.notification.additionalData)
+        FamilyHandoffNotificationAction.decorate(event)
     }
 }
 
@@ -60,6 +61,9 @@ internal object FamilyListPushRefresh {
                 payload.optString("dedupe_key"), payload.optString("type"),
             )
         ) return
+        if (FamilyHandoffPushPolicy.eventId(payload.optString("dedupe_key")) != null && id != null) {
+            FamilyHandoffUpdates.signal(id)
+        }
         if (isPrivateReminderPush(payload.optString("dedupe_key"))) {
             PrivateReminderInboxRefresh.enqueue(appContext)
         } else {

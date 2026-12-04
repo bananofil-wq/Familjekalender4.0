@@ -736,9 +736,22 @@ private fun SyncedApp(
     LaunchedEffect(session.id, selectedTab, lifecycle) {
         if (selectedTab != 0) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val updates = FamilyHandoffUpdates.lastChange
+            // Resume with an uncached read. Capture the signal first so a push received
+            // during that read is still observed when the collector starts.
+            var seenUpdate = updates.value
+            refreshHandoffLabels(fresh = true)
+            launch {
+                updates.collect { update ->
+                    if (update != seenUpdate) {
+                        seenUpdate = update
+                        if (update?.familyId == session.id) refreshHandoffLabels(fresh = true)
+                    }
+                }
+            }
             while (isActive) {
-                refreshHandoffLabels()
                 delay(30_000L)
+                refreshHandoffLabels()
             }
         }
     }
@@ -1336,10 +1349,12 @@ private fun SyncedApp(
 
     editEvent?.let { selected ->
         val event = events.firstOrNull { it.id == selected.id } ?: selected
+        val handoffNames = remember(members) { members.associate { it.id to it.name } }
         EditEventDialog(
             event = event,
             members = members,
             hasSeries = event.editableSeriesId() != null,
+            handoffCaption = FamilyHandoffLabels.caption(event, handoffLabels[event.id].orEmpty(), handoffNames),
             actions = if (uiLayoutMode == UiLayoutMode.HUGO_CHILD) null else ({
                 FamilyEventHandoffAction(
                     session, event, members, deviceMemberId,

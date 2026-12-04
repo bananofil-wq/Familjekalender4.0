@@ -48,10 +48,11 @@ internal object FamilyHandoffLabels {
         rows
     }
 
-    fun title(base: String, event: SyncEvent, handoffs: List<EventHandoff>, names: Map<String, String>): String {
+    /** Display-only caption; never alter the saved activity title. */
+    fun caption(event: SyncEvent, handoffs: List<EventHandoff>, names: Map<String, String>): String? {
         if (handoffs.isEmpty() || event.source.contains("privat", true) || event.source.contains("reminder", true) ||
             event.title.trimStart().startsWith("🔔") || isBirthdayEvent(event)
-        ) return base
+        ) return null
 
         val parts = handoffs.distinctBy { it.task }.sortedBy { it.task.ordinal }.mapNotNull { handoff ->
             val name = handoff.assignee?.let(names::get)?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf(String::isNotBlank)
@@ -72,10 +73,17 @@ internal object FamilyHandoffLabels {
                 }
             }
         }
-        if (parts.isEmpty()) return base
-        return "${base.ifBlank { "Aktivitet" }} (${parts.joinToString("; ")})"
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("; ", prefix = "(", postfix = ")")
     }
+
+    fun title(base: String, event: SyncEvent, handoffs: List<EventHandoff>, names: Map<String, String>): String =
+        caption(event, handoffs, names)?.let { "${base.ifBlank { "Aktivitet" }} $it" } ?: base
 }
+
+@Composable
+internal fun eventHandoffCaption(event: SyncEvent): String? =
+    FamilyHandoffLabels.caption(event, LocalCalendarHandoffs.current[event.id].orEmpty(),
+        LocalCalendarHandoffNames.current)
 
 @Composable
 internal fun eventTitleWithHandoffs(event: SyncEvent, title: String = event.title): String =
@@ -86,10 +94,10 @@ internal fun eventTitleWithHandoffs(event: SyncEvent, title: String = event.titl
 @Composable
 internal fun eventLabelWithHandoffs(event: SyncEvent, title: String = event.title): AnnotatedString {
     val base = title.ifBlank { "Aktivitet" }
-    val complete = eventTitleWithHandoffs(event, base)
+    val caption = eventHandoffCaption(event)
     return buildAnnotatedString {
         append(base)
-        if (complete != base) withStyle(SpanStyle(fontSize = 0.82f.em)) { append(complete.removePrefix(base)) }
+        if (caption != null) withStyle(SpanStyle(fontSize = 0.82f.em)) { append(" $caption") }
     }
 }
 

@@ -360,6 +360,20 @@ object SupabaseSync {
             }
         }
 
+    /** Fetch just the notification's event; do not rely on an old widget snapshot. */
+    internal suspend fun loadHandoffEvent(session: FamilySession, eventId: String): SyncEvent? =
+        withContext(Dispatchers.IO) {
+            val family = UUID.fromString(session.id).toString()
+            val id = UUID.fromString(eventId).toString()
+            val rows = JSONArray(request(
+                "GET",
+                "/rest/v1/calendar_events?select=id,title,starts_at,ends_at,member_id,source,series_id" +
+                    "&family_id=eq.$family&id=eq.$id&limit=1",
+                familyCode = session.code,
+            ))
+            if (rows.length() == 1) parseCalendarEventRow(rows.getJSONObject(0)) else null
+        }
+
     private fun parseCalendarEventRow(row: JSONObject): SyncEvent {
         val zoned = OffsetDateTime.parse(row.getString("starts_at")).atZoneSameInstant(STOCKHOLM)
         val ends = if (row.isNull("ends_at")) null else runCatching {
