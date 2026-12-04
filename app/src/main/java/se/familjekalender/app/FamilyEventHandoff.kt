@@ -204,8 +204,10 @@ internal fun FamilyEventHandoffAction(
             try {
                 lock.withLock {
                     val saved = afterConfirmedHandoffWrite(action) { updated ->
+                        FamilyHandoffUpdates.signal(session.id)
                         runCatching { onHandoffsChanged() }
-                        FamilyHandoffPushPolicy.plan(event, actor.id, people.map { it.id }, previous, updated)
+                        FamilyHandoffPushPolicy.plan(event, actor.id, people.map { it.id }, previous, updated,
+                            people.associate { it.id to it.name })
                             ?.let { FamilyHandoffPush.enqueue(session, it, pushPrefs.getString("push_device_id", null)) }
                     }
                     if (!saved) {

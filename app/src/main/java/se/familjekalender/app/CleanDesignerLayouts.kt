@@ -1068,6 +1068,9 @@ private fun DesignerAgenda(
                         Text(designerTitle(event), color = spec.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        eventHandoffCaption(event)?.let { caption ->
+                            Text(caption, color = spec.text, fontSize = 10.sp, lineHeight = 12.sp)
+                        }
                         Text(memberName, color = spec.muted, fontSize = 9.sp, maxLines = 1)
                     }
                     Text(designerTime(event),

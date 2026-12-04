@@ -91,7 +91,7 @@ internal fun DesignedCleanSummaryDialog(
                                     Text(conflict.message, color = spec.text, fontSize = 13.sp)
                                     listOf(conflict.first, conflict.second).distinctBy { it.id }.forEach { event ->
                                         Text(
-                                            "${event.time.ifBlank { "Hela dagen" }} · ${event.title}",
+                                            "${event.time.ifBlank { "Hela dagen" }} · ${eventTitleWithHandoffs(event)}",
                                             modifier = Modifier.fillMaxWidth()
                                                 .clickable { onEventClick(event) }
                                                 .padding(vertical = 6.dp),
@@ -146,6 +146,9 @@ internal fun DesignedCleanSummaryDialog(
                                             Text(event.title, color = spec.text, fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            eventHandoffCaption(event)?.let { caption ->
+                                                Text(caption, color = spec.text, fontSize = 11.sp, lineHeight = 14.sp)
+                                            }
                                             Text(name, color = spec.muted, fontSize = 10.sp)
                                         }
                                         Spacer(Modifier.width(5.dp))

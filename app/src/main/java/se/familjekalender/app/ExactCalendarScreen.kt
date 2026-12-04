@@ -805,6 +805,7 @@ internal fun EditEventDialog(
     onSave: suspend (String, LocalDate, String, String?, String?, CalendarEntryKind, SeriesEditScope) -> Unit,
     onDelete: (SeriesEditScope) -> Unit,
     actions: @Composable (() -> Unit)? = null,
+    handoffCaption: String? = null,
 ) {
     val context = LocalContext.current
     val birthday = isBirthdayEvent(event)
@@ -897,6 +898,14 @@ internal fun EditEventDialog(
                     color = muted,
                     fontSize = 12.sp,
                 )
+                if (handoffCaption != null) {
+                    Text(
+                        handoffCaption,
+                        color = Color.White.copy(alpha = .85f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
+                }
             }
         },
         text = {

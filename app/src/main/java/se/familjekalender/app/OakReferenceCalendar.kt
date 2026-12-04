@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -590,65 +591,75 @@ private fun PremiumWoodAgenda(
                 if (events.isEmpty()) {
                     Text("Inga aktiviteter den här dagen", color = skin.panelInk, fontSize = 11.sp)
                 }
-                events.take(3).forEach { event ->
-                    val accent = members[event.memberId]?.let {
-                        Color(it.colorArgb.toInt())
-                    } ?: Color(0xFFC59B66)
-                    val title = event.title.lowercase(Locale("sv", "SE"))
-                    val icon = when {
-                        "katt" in title || "hund" in title -> "🐾"
-                        "tvätt" in title -> "▣"
-                        "fotboll" in title -> "⚽"
-                        "träning" in title -> "●"
-                        else -> "•"
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().height(43.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    rowGradient
-                                ), RoundedCornerShape(8.dp)
-                            )
-                            .border(.65.dp, skin.border.copy(alpha = .45f), RoundedCornerShape(8.dp))
-                            .clickable { onEvent(event) }
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            event.time.ifBlank { "Heldag" }, color = skin.panelInk,
-                            fontSize = 10.sp, modifier = Modifier.width(39.dp),
-                            maxLines = 1,
-                        )
-                        Box(
-                            Modifier.size(24.dp)
-                                .background(accent.copy(alpha = .8f), CircleShape)
-                                .border(.8.dp, skin.spec.accentStrong.copy(alpha = .7f), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(icon, color = Color.White, fontSize = 14.sp)
+                // Keep the fixed agenda panel usable even when several handoffs wrap.
+                Column(
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    events.take(3).forEach { event ->
+                        val accent = members[event.memberId]?.let {
+                            Color(it.colorArgb.toInt())
+                        } ?: Color(0xFFC59B66)
+                        val title = event.title.lowercase(Locale("sv", "SE"))
+                        val icon = when {
+                            "katt" in title || "hund" in title -> "🐾"
+                            "tvätt" in title -> "▣"
+                            "fotboll" in title -> "⚽"
+                            "träning" in title -> "●"
+                            else -> "•"
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            event.title, color = skin.panelInk,
-                            fontSize = 11.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val owner = members[event.memberId]
-                        if (owner != null) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 43.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        rowGradient
+                                    ), RoundedCornerShape(8.dp)
+                                )
+                                .border(.65.dp, skin.border.copy(alpha = .45f), RoundedCornerShape(8.dp))
+                                .clickable { onEvent(event) }
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                event.time.ifBlank { "Heldag" }, color = skin.panelInk,
+                                fontSize = 10.sp, modifier = Modifier.width(39.dp),
+                                maxLines = 1,
+                            )
                             Box(
-                                Modifier.size(19.dp)
-                                    .background(accent.copy(alpha = .65f), CircleShape)
-                                    .border(.6.dp, skin.border, CircleShape),
+                                Modifier.size(24.dp)
+                                    .background(accent.copy(alpha = .8f), CircleShape)
+                                    .border(.8.dp, skin.spec.accentStrong.copy(alpha = .7f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    owner.name.take(1).uppercase(Locale("sv", "SE")),
-                                    color = Color.White, fontSize = 9.sp,
-                                )
+                                Text(icon, color = Color.White, fontSize = 14.sp)
                             }
+                            Spacer(Modifier.width(6.dp))
+                            Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
+                                Text(
+                                    event.title, color = skin.panelInk,
+                                    fontSize = 11.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                eventHandoffCaption(event)?.let { caption ->
+                                    Text(caption, color = skin.panelInk, fontSize = 10.sp, lineHeight = 12.sp)
+                                }
+                            }
+                            val owner = members[event.memberId]
+                            if (owner != null) {
+                                Box(
+                                    Modifier.size(19.dp)
+                                        .background(accent.copy(alpha = .65f), CircleShape)
+                                        .border(.6.dp, skin.border, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        owner.name.take(1).uppercase(Locale("sv", "SE")),
+                                        color = Color.White, fontSize = 9.sp,
+                                    )
+                                }
+                            }
+                            Text(" ›", color = skin.spec.accentStrong, fontSize = 14.sp)
                         }
-                        Text(" ›", color = skin.spec.accentStrong, fontSize = 14.sp)
                     }
                 }
             }

@@ -78,15 +78,21 @@ internal object FamilyEventPopup {
         persist()
     }
 
+    /** The push's event_id is usually just UUID plus suffix; keep the whole
+     * handoff key so a normal tap also opens the exact responsibility panel. */
+    internal fun routingId(eventId: String, stableKey: String, notificationId: String): String =
+        stableKey.takeIf { FamilyHandoffPushPolicy.eventId(it) != null }
+            ?: "calendar:$eventId".takeIf { FamilyHandoffPushPolicy.eventId(it) != null }
+            ?: eventId.ifBlank { stableKey.ifBlank { notificationId } }
+
     private fun receivePush(data: JSONObject?, notificationId: String, title: String, body: String) {
         if (::appContext.isInitialized) {
             FamilyListPushRefresh.onIncomingPush(appContext, data)
         }
         val type = data?.optString("type").orEmpty()
         if (type != "calendar_event_created" && type != "event_created") return
-        val id = data?.optString("event_id").orEmpty()
-            .ifBlank { data?.optString("dedupe_key").orEmpty() }
-            .ifBlank { notificationId }
+        val id = routingId(data?.optString("event_id").orEmpty(),
+            data?.optString("dedupe_key").orEmpty(), notificationId)
         val handoff = FamilyHandoffPushPolicy.eventId(id) != null
         if (handoff && ::appContext.isInitialized) {
             val activeFamily = appContext.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
