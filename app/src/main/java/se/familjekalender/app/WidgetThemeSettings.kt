@@ -133,6 +133,25 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
                 }
             }
         }
+        Column {
+            Text("Skiffer", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Matt mörk skiffer med en mjuk blå accent.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            WidgetMaterialPreview(
+                choice = WidgetThemeColors.SLATE,
+                modifier = Modifier.fillMaxWidth().height(220.dp)
+                    .clip(RoundedCornerShape(15.dp)),
+            )
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { chooseWidget(WidgetThemeColors.SLATE) },
+            ) {
+                Text(if (activeChoice == WidgetThemeColors.SLATE) "Vald: Skiffer" else "Välj Skiffer")
+            }
+        }
         refreshStatus?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -186,5 +205,6 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
 
 private fun widgetChoiceLabel(choice: String): String = when (choice) {
     WidgetThemeColors.SUNSET -> "Solnedgång"
+    WidgetThemeColors.SLATE -> "Skiffer"
     else -> "Nuvarande"
 }
