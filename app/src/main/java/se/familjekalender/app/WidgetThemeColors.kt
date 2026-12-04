@@ -17,6 +17,7 @@ internal object WidgetThemeColors {
     private const val PREF_REVISION = "widget_visual_theme_revision"
     const val ORIGINAL = "ORIGINAL_WIDGET"
     const val SUNSET = "PREMIUM_SUNSET"
+    const val SALVIA = "SALVIA_3D_WIDGET"
     // One-time upgrade: the user asked for Solnedgång, but the old APK
     // persisted ORIGINAL_WIDGET even after the new style was installed.
     private const val SUNSET_ACTIVATED = "widget_sunset_activated_20261114_v2"
@@ -118,6 +119,9 @@ internal object WidgetThemeColors {
     fun premiumLook(choice: String): PremiumLook? =
         premiumLooks.firstOrNull { it.id == choice }
 
+    internal fun normalizedChoice(choice: String?): String =
+        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA } ?: SUNSET
+
     /**
      * The Solnedgång rollout must migrate a previously installed Nuvarande
      * widget as well, otherwise the launcher keeps the old blue layout forever.
@@ -135,10 +139,9 @@ internal object WidgetThemeColors {
         }
         val choice = prefs.getString(PREF_KEY, SUNSET)
         // If a retired choice is stored, safely migrate to Solnedgång.
-        return if (choice == ORIGINAL || choice == SUNSET) choice else {
-            prefs.edit().putString(PREF_KEY, SUNSET).apply()
-            SUNSET
-        }
+        val selected = normalizedChoice(choice)
+        if (selected != choice) prefs.edit().putString(PREF_KEY, selected).apply()
+        return selected
     }
 
     fun selectedTheme(context: Context): CleanVisualTheme? = null
@@ -149,7 +152,7 @@ internal object WidgetThemeColors {
 
     @Synchronized
     fun saveChoice(context: Context, choice: String): Boolean {
-        val normalized = if (choice == ORIGINAL || choice == SUNSET) choice else SUNSET
+        val normalized = normalizedChoice(choice)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Increment even when reselecting the same theme. This gives users a
         // reliable way to force the launcher to rebuild a stale list adapter.
@@ -408,12 +411,40 @@ internal object WidgetThemeColors {
         val weekBadge: Int,
     )
 
+    private val salviaPalette = Palette(
+        skin = Skin.SAGE,
+        root = R.drawable.widget_salvia_shell,
+        row = R.drawable.widget_salvia_event_peach,
+        text = 0xFF293F32.toInt(),
+        muted = 0xFF405140.toInt(),
+        accent = 0xFF344F3B.toInt(),
+        onAccent = 0xFFF9F2E2.toInt(),
+        badgeDay = R.drawable.widget_salvia_badge_day,
+        badgeNumber = R.drawable.widget_salvia_badge_number,
+        dayInk = 0xFF4B3822.toInt(),
+        numberInk = 0xFF382C20.toInt(),
+        controlInk = 0xFF2E2A28.toInt(),
+    )
+
     fun previewPalette(choice: String): Palette =
-        premiumLook(choice)?.let { premiumPalette(it) }
+        if (choice == SALVIA) salviaPalette
+        else premiumLook(choice)?.let { premiumPalette(it) }
             ?: if (choice == ORIGINAL) palette(null)
             else palette(resolveCleanVisualTheme(choice))
 
     fun previewMaterials(choice: String): PreviewMaterials {
+        if (choice == SALVIA) return PreviewMaterials(
+            background = R.drawable.widget_salvia_shell,
+            badgeDay = R.drawable.widget_salvia_badge_day,
+            badgeNumber = R.drawable.widget_salvia_badge_number,
+            todo = R.drawable.widget_salvia_todo,
+            shopping = R.drawable.widget_salvia_shopping,
+            refresh = R.drawable.widget_salvia_add,
+            row = R.drawable.widget_salvia_event_peach,
+            reminder = R.drawable.widget_salvia_reminders,
+            reminderRow = R.drawable.widget_salvia_reminder_line,
+            weekBadge = android.R.color.transparent,
+        )
         if (choice == SUNSET) {
             return PreviewMaterials(
                 background = R.drawable.widget_sunset_material_v2,

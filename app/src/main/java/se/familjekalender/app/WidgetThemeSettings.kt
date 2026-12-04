@@ -133,6 +133,25 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
                 }
             }
         }
+        Column {
+            Text("Salvia 3D", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Salviagrön topp, ljusa aktivitetskort och knappar med djup.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            WidgetMaterialPreview(
+                choice = WidgetThemeColors.SALVIA,
+                modifier = Modifier.fillMaxWidth().height(220.dp)
+                    .clip(RoundedCornerShape(15.dp)),
+            )
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { chooseWidget(WidgetThemeColors.SALVIA) },
+            ) {
+                Text(if (activeChoice == WidgetThemeColors.SALVIA) "Vald: Salvia 3D" else "Välj Salvia 3D")
+            }
+        }
         refreshStatus?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -186,5 +205,6 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
 
 private fun widgetChoiceLabel(choice: String): String = when (choice) {
     WidgetThemeColors.SUNSET -> "Solnedgång"
+    WidgetThemeColors.SALVIA -> "Salvia 3D"
     else -> "Nuvarande"
 }

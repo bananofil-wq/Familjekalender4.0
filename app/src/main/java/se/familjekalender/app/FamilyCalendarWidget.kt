@@ -231,13 +231,14 @@ class FamilyCalendarWidget : AppWidgetProvider() {
         }
 
         fun baseViews(context: Context, appWidgetId: Int): RemoteViews {
-            // Premium widgets use the compact responsive layout. The two
-            // established themes keep their existing scroll layout unchanged.
-            val premiumWidget = WidgetThemeColors.premiumLook(
-                WidgetThemeColors.savedChoice(context)
-            ) != null
-            val layoutId = if (premiumWidget) R.layout.widget_family_calendar_premium
-                else R.layout.widget_family_calendar
+            val theme = WidgetThemeColors.savedChoice(context)
+            val salvia = theme == WidgetThemeColors.SALVIA
+            val premiumWidget = WidgetThemeColors.premiumLook(theme) != null
+            val layoutId = when {
+                salvia -> R.layout.widget_family_calendar_salvia
+                premiumWidget -> R.layout.widget_family_calendar_premium
+                else -> R.layout.widget_family_calendar
+            }
             val views = RemoteViews(context.packageName, layoutId)
             val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
             val activeFamily = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
@@ -276,9 +277,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             val todoLabel = values?.optString("todo") ?: "✓  To-Do    ›"
             val shoppingLabel = values?.optString("shopping") ?: "🛒  Inköp    ›"
             views.setTextViewText(R.id.widget_todo,
-                if (premiumWidget) widgetPremiumShortcutLabel(todoLabel) else todoLabel)
+                if (premiumWidget || salvia) widgetPremiumShortcutLabel(todoLabel) else todoLabel)
             views.setTextViewText(R.id.widget_shopping,
-                if (premiumWidget) widgetPremiumShortcutLabel(shoppingLabel) else shoppingLabel)
+                if (premiumWidget || salvia) widgetPremiumShortcutLabel(shoppingLabel) else shoppingLabel)
             val dateText =
                 today
                     .format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale("sv", "SE")))
@@ -302,7 +303,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     data = Uri.parse(
                         widgetListIdentity(
                             appWidgetId,
-                            WidgetThemeColors.savedChoice(context),
+                            theme,
                             WidgetThemeColors.revision(context),
                         )
                     )
@@ -314,7 +315,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             // template was never filled in, so tapping an agenda row did nothing.
             // Explicit activity intents navigate correctly from Pixel Launcher.
             val templateIntent =
-                Intent(context, MainActivity::class.java).apply {
+                Intent(context, if (salvia) WidgetSalviaNavigation::class.java else MainActivity::class.java).apply {
                     action = Intent.ACTION_VIEW
                     data = Uri.parse("familjekalender://widget/event/$appWidgetId")
                     putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
@@ -330,11 +331,13 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             views.setPendingIntentTemplate(R.id.widget_event_list, templatePending)
 
             bindActions(context, views, appWidgetId)
-            showWeeklyReminders(context, appWidgetId, views, prefs, today)
+            if (!salvia) showWeeklyReminders(context, appWidgetId, views, today,
+                runCatching { JSONArray(prefs.getString(cachedRowsPrefKey(appWidgetId), "[]") ?: "[]") }
+                    .getOrElse { JSONArray() })
             val aiHint = FamilyWidgetIntelligence.cachedHint(context, appWidgetId, today)
             views.setTextViewText(R.id.widget_ai_insight, aiHint.orEmpty())
             views.setViewVisibility(R.id.widget_ai_insight, if (aiHint == null) View.GONE else View.VISIBLE)
-            WidgetThemeColors.apply(context, views)
+            if (!salvia) WidgetThemeColors.apply(context, views)
             views.setViewVisibility(
                 R.id.widget_quick_add,
                 if (WidgetFeatureSettings.enabled(context, WidgetFeatureSettings.QUICK_ADD))
@@ -348,17 +351,44 @@ class FamilyCalendarWidget : AppWidgetProvider() {
          * Uses the existing (family-scoped) widget cache: no second network request
          * and the content remains available during temporary sync failures.
          */
+        internal fun salviaReminderPanel(
+            context: Context, appWidgetId: Int, today: LocalDate, rows: JSONArray,
+        ): RemoteViews? {
+            val views = RemoteViews(context.packageName, R.layout.widget_salvia_reminder_panel)
+            return views.takeIf {
+                showWeeklyReminders(context, appWidgetId, views, today, rows, inCollection = true)
+            }
+        }
+
         private fun showWeeklyReminders(
             context: Context,
             appWidgetId: Int,
             views: RemoteViews,
-            prefs: android.content.SharedPreferences,
             today: LocalDate,
-        ) {
-            val raw = prefs.getString(cachedRowsPrefKey(appWidgetId), null)
+            json: JSONArray,
+            inCollection: Boolean = false,
+        ): Boolean {
+            // Collection actions must use the parent ListView's PendingIntent
+            // template, while pinned legacy panels use standalone PendingIntents.
+            fun bindReminder(
+                viewId: Int, offset: Int, eventId: String? = null, privateInbox: Boolean = false,
+            ) {
+                if (inCollection) {
+                    views.setOnClickFillInIntent(viewId, Intent().apply {
+                        putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
+                        if (eventId != null) putExtra(MainActivity.EXTRA_OPEN_EVENT_ID, eventId)
+                        if (privateInbox) putExtra(WidgetQuickAddActivity.EXTRA_PRIVATE_INBOX, true)
+                    })
+                } else {
+                    val pending = when {
+                        privateInbox -> openPrivateInboxIntent(context, appWidgetId, offset)
+                        eventId != null -> openCalendarEventPendingIntent(context, appWidgetId, eventId, offset)
+                        else -> openCalendarPendingIntent(context, appWidgetId, offset)
+                    }
+                    views.setOnClickPendingIntent(viewId, pending)
+                }
+            }
             val reminders = buildList {
-                val json = runCatching { JSONArray(raw ?: "[]") }.getOrNull()
-                    ?: JSONArray()
                 repeat(json.length()) { index ->
                     val row = json.optJSONObject(index) ?: return@repeat
                     val title = row.optString("activity").trim()
@@ -407,9 +437,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     viewId, entry?.let { "🔒 " + it.text + if (it.from.isNotBlank())
                         " · Från " + it.from else "" } ?: ""
                 )
-                views.setOnClickPendingIntent(
-                    viewId, openPrivateInboxIntent(context, appWidgetId, 1_060 + index),
-                )
+                bindReminder(viewId, 1_060 + index, privateInbox = true)
             }
             val extraPrivate = (privateReminders.size - 2).coerceAtLeast(0)
             views.setViewVisibility(
@@ -420,17 +448,13 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 R.id.widget_private_reminder_more,
                 if (extraPrivate > 0) "+$extraPrivate fler privata påminnelser" else "",
             )
-            views.setOnClickPendingIntent(
-                R.id.widget_private_reminder_more,
-                openPrivateInboxIntent(context, appWidgetId, 1_062),
-            )
+            bindReminder(R.id.widget_private_reminder_more, 1_062, privateInbox = true)
             val preview = if (showReminders) weeklyReminderPreview(today, reminders, maxVisible = 3)
                 else WidgetWeeklyReminderPreview(emptyList(), 0)
 
             // A persistent reminder remains in the footer after its start date.
             // Only one canonical calendar event is stored.
             val permanent = buildList {
-                val json = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: JSONArray()
                 repeat(json.length()) { index ->
                     val row = json.optJSONObject(index) ?: return@repeat
                     if (!row.optBoolean("persistent", false)) return@repeat
@@ -460,11 +484,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 )
                 views.setTextViewText(viewId, reminder?.let(::permanentReminderLabel) ?: "")
                 if (reminder != null) {
-                    views.setOnClickPendingIntent(
-                        viewId, openCalendarEventPendingIntent(
-                            context, appWidgetId, reminder.eventId, 1_050 + index
-                        )
-                    )
+                    bindReminder(viewId, 1_050 + index, eventId = reminder.eventId)
                 }
             }
             val extraPermanent = (activePermanent.size - permanentIds.size).coerceAtLeast(0)
@@ -476,13 +496,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 R.id.widget_persistent_reminder_more,
                 if (extraPermanent > 0) "+$extraPermanent permanenta påminnelser" else ""
             )
-            views.setOnClickPendingIntent(
-                R.id.widget_persistent_reminder_more,
-                openCalendarPendingIntent(context, appWidgetId, 1_054),
-            )
+            bindReminder(R.id.widget_persistent_reminder_more, 1_054)
 
             val birthdays = buildList {
-                val json = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: JSONArray()
                 repeat(json.length()) { index ->
                     val row = json.optJSONObject(index) ?: return@repeat
                     if (!row.optBoolean("birthday", false)) return@repeat
@@ -500,7 +516,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             // Premium images are accurate only when content is constrained to
             // three rows. Merge real entries instead of stacking independent
             // birthday/private/permanent/week sections on the same backdrop.
-            if (WidgetThemeColors.premiumLook(
+            if (!inCollection && WidgetThemeColors.premiumLook(
                     WidgetThemeColors.savedChoice(context)
                 ) != null) {
                 val compact = mutableListOf<Triple<String, PendingIntent, Boolean>>()
@@ -595,13 +611,12 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     R.id.widget_week_reminders_week,
                     openCalendarPendingIntent(context, appWidgetId, 1_323),
                 )
-                return
+                return showReminders || compact.isNotEmpty()
             }
 
+            val visible = showReminders || visibleBirthdays.isNotEmpty() || privateReminders.isNotEmpty()
             views.setViewVisibility(
-                R.id.widget_week_reminders,
-                if (showReminders || visibleBirthdays.isNotEmpty() ||
-                    privateReminders.isNotEmpty()) View.VISIBLE else View.GONE,
+                R.id.widget_week_reminders, if (visible) View.VISIBLE else View.GONE,
             )
             views.setTextViewText(
                 R.id.widget_week_reminders_title,
@@ -628,9 +643,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 val birthday = visibleBirthdays.getOrNull(index)
                 views.setViewVisibility(viewId, if (birthday == null) View.GONE else View.VISIBLE)
                 views.setTextViewText(viewId, birthday?.let(::widgetBirthdayLabel) ?: "")
-                views.setOnClickPendingIntent(
-                    viewId, openCalendarPendingIntent(context, appWidgetId, 1_030 + index),
-                )
+                bindReminder(viewId, 1_030 + index)
             }
             val rowIds = intArrayOf(
                 R.id.widget_week_reminder_1,
@@ -656,25 +669,11 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 if (hasMore) "+${preview.extraCount} fler i kalendern  ›" else "",
             )
 
-            // Only the week summary opens the calendar; the daily ListView remains
-            // independent and scrollable as before.
-            views.setOnClickPendingIntent(
-                R.id.widget_week_reminders_title,
-                openCalendarPendingIntent(context, appWidgetId, 1_020),
-            )
-            views.setOnClickPendingIntent(
-                R.id.widget_week_reminders_week,
-                openCalendarPendingIntent(context, appWidgetId, 1_026),
-            )
-            rowIds.forEachIndexed { index, viewId ->
-                views.setOnClickPendingIntent(
-                    viewId, openCalendarPendingIntent(context, appWidgetId, 1_021 + index),
-                )
-            }
-            views.setOnClickPendingIntent(
-                R.id.widget_week_reminder_more,
-                openCalendarPendingIntent(context, appWidgetId, 1_025),
-            )
+            bindReminder(R.id.widget_week_reminders_title, 1_020)
+            bindReminder(R.id.widget_week_reminders_week, 1_026)
+            rowIds.forEachIndexed { index, viewId -> bindReminder(viewId, 1_021 + index) }
+            bindReminder(R.id.widget_week_reminder_more, 1_025)
+            return visible
         }
 
         private fun toggleGroup(context: Context, appWidgetId: Int, groupKey: String) {

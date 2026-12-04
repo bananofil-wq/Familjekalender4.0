@@ -49,6 +49,7 @@ private class WidgetSampleView(context: Context) : View(context) {
         // that RemoteViews will actually install instead.
         val premium = WidgetThemeColors.premiumLook(themeChoice) != null
 
+        val salvia = themeChoice == WidgetThemeColors.SALVIA
         val palette = WidgetThemeColors.previewPalette(themeChoice)
         val artwork = WidgetThemeColors.previewMaterials(themeChoice)
         val scale = minOf(width / 360f, height / 510f)
@@ -85,18 +86,23 @@ private class WidgetSampleView(context: Context) : View(context) {
         // installed widget. Never preview a flattened image with baked text.
         val material = WidgetReferenceImages.image(palette.skin, "material")
         bg(material ?: artwork.background, 0, 0, 360, 510)
+        if (salvia) bg(R.drawable.widget_salvia_header, 0, 0, 360, 165)
         bg(artwork.badgeDay, 15, 18, 72, 49)
         bg(artwork.badgeNumber, 15, 49, 72, 90)
         label("FRE", 28f, 40f, 15f, palette.dayInk, true)
         label("13", 27f, 80f, 30f, palette.numberInk, true)
-        label("Fredag 13 november", 84f, 47f, 22f, palette.text, true)
-        label("Vecka 46 · 2 aktiviteter idag", 84f, 69f, 13f, palette.muted)
+        label("Fredag 13 november", 84f, 47f, 22f, if (salvia) 0xFFFFF7E6.toInt() else palette.text, true)
+        label("Vecka 46 · 2 aktiviteter idag", 84f, 69f, 13f, if (salvia) 0xFFE0E9D8.toInt() else palette.muted)
 
         bg(artwork.refresh, 304, 20, 350, 66)
         label("+", 316f, 53f, 34f, palette.controlInk, true)
+        if (salvia) {
+            bg(R.drawable.widget_salvia_refresh, 304, 70, 350, 96)
+            label("↻", 318f, 90f, 20f, 0xFFFFF7E6.toInt(), true)
+        }
         bg(artwork.todo, 13, 105, 173, 151)
         bg(artwork.shopping, 186, 105, 347, 151)
-        if (premium) {
+        if (premium || salvia) {
             fun symbol(res: Int, left: Int) {
                 val icon = graphicCache.getOrPut(res) {
                     context.getDrawable(res)?.mutate() ?: return
@@ -118,7 +124,7 @@ private class WidgetSampleView(context: Context) : View(context) {
         val rows = listOf(191 to "Hugo", 239 to "Bella")
         rows.forEachIndexed { index, row ->
             val y = row.first
-            bg(artwork.row, 12, y, 349, y+42)
+            bg(if (salvia && index % 2 == 1) R.drawable.widget_salvia_event_lavender else artwork.row, 12, y, 349, y+42)
             block(20f, y+10f, 5f, 23f,
                 if (index == 0) 0xFF4AABEF.toInt() else 0xFFE15C9D.toInt(), 3f)
             label(row.second, 37f, y+27f, 16f, palette.text, true)
