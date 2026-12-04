@@ -399,6 +399,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                             title = cleaned,
                             time = row.optString("time"),
                             person = row.optString("who"),
+                            eventId = row.optString("eventId").takeIf { it.isNotBlank() },
                         )
                     )
                 }
@@ -673,7 +674,10 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 bindReminder(R.id.widget_week_reminders_title, 1_020)
                 bindReminder(R.id.widget_week_reminders_week, 1_026)
             }
-            rowIds.forEachIndexed { index, viewId -> bindReminder(viewId, 1_021 + index) }
+            rowIds.forEachIndexed { index, viewId ->
+                val eventId = if (inCollection) preview.visible.getOrNull(index)?.eventId else null
+                bindReminder(viewId, 1_021 + index, eventId = eventId)
+            }
             bindReminder(R.id.widget_week_reminder_more, 1_025)
             return visible
         }

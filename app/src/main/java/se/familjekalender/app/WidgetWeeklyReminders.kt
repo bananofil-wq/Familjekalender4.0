@@ -12,6 +12,7 @@ internal data class WidgetWeeklyReminder(
     val title: String,
     val time: String = "",
     val person: String = "",
+    val eventId: String? = null,
 )
 
 /** A compact, bottom-pinned preview. The calendar contains the full list. */
