@@ -1407,6 +1407,9 @@ private fun SyncedApp(
             hasSeries = event.editableSeriesId() != null,
             handoffCaption = FamilyHandoffLabels.caption(event, handoffLabels[event.id].orEmpty(), handoffNames),
             actions = if (uiLayoutMode == UiLayoutMode.HUGO_CHILD) null else ({
+                if (deviceMemberId != null && event.id !in waitingForCalendarSync) {
+                    EventPackingListAction(session, event)
+                }
                 FamilyEventHandoffAction(
                     session, event, members, deviceMemberId,
                     initiallyOpen = handoffDirectEventId == event.id,
