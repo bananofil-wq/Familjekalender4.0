@@ -86,7 +86,10 @@ private class WidgetSampleView(context: Context) : View(context) {
         // installed widget. Never preview a flattened image with baked text.
         val material = WidgetReferenceImages.image(palette.skin, "material")
         bg(material ?: artwork.background, 0, 0, 360, 510)
-        if (salvia) bg(R.drawable.widget_salvia_header, 0, 0, 360, 165)
+        if (salvia) {
+            bg(R.drawable.widget_salvia_header, 7, 6, 353, 161)
+            bg(R.drawable.widget_salvia_agenda_surface, 7, 166, 353, 500)
+        }
         bg(artwork.badgeDay, 15, 18, 72, 49)
         bg(artwork.badgeNumber, 15, 49, 72, 90)
         label("FRE", 28f, 40f, 15f, palette.dayInk, true)
@@ -138,7 +141,7 @@ private class WidgetSampleView(context: Context) : View(context) {
         }
 
         val footerTop = if (premium) 314 else 303
-        bg(artwork.reminder, 10, footerTop, 350, 497)
+        bg(artwork.reminder, if (salvia) 13 else 10, footerTop, if (salvia) 347 else 350, 497)
         // Same real bell icon and theme tint as the home-screen widget.
         graphicCache.getOrPut(R.drawable.widget_bell_icon) {
             context.getDrawable(R.drawable.widget_bell_icon)?.mutate() ?: return
