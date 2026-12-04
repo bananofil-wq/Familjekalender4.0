@@ -136,7 +136,7 @@ internal fun OakReferenceCalendarScreen(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 PremiumWoodAgenda(
-                    selectedDate, selectedEvents, membersById, onOpenEvent, onShowAll,
+                    selectedDate, today, selectedEvents, membersById, onOpenEvent, onShowAll,
                     Modifier.weight(1.82f).fillMaxHeight(),
                 )
                 PremiumWoodWeather(
@@ -546,7 +546,7 @@ private fun oakBirthdayEvent(event: SyncEvent): Boolean =
 
 @Composable
 private fun PremiumWoodAgenda(
-    date: LocalDate, events: List<SyncEvent>, members: Map<String, SyncMember>,
+    date: LocalDate, today: LocalDate, events: List<SyncEvent>, members: Map<String, SyncMember>,
     onEvent: (SyncEvent) -> Unit, onShowAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -597,6 +597,7 @@ private fun PremiumWoodAgenda(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     events.take(3).forEach { event ->
+                        val pickup = agendaPickupFor(event, today)
                         val accent = members[event.memberId]?.let {
                             Color(it.colorArgb.toInt())
                         } ?: Color(0xFFC59B66)
@@ -640,9 +641,14 @@ private fun PremiumWoodAgenda(
                                     fontSize = 11.sp, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                eventHandoffCaption(event)?.let { caption ->
+                                pickup?.let {
+                                    Text(it.text, color = skin.panelInk, fontSize = 11.sp, lineHeight = 14.sp)
+                                }
+                                otherAgendaHandoffCaption(event)?.let { caption ->
                                     Text(caption, color = skin.panelInk, fontSize = 10.sp, lineHeight = 12.sp)
                                 }
+                                AgendaSyncLabel(event, skin.panelInk)
+                                ChooseAgendaPickup(event, pickup, skin.panelInk)
                             }
                             val owner = members[event.memberId]
                             if (owner != null) {

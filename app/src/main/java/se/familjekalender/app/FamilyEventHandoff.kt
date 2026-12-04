@@ -154,6 +154,11 @@ internal object FamilyEventHandoffStore {
         }
 }
 
+internal fun supportsEventHandoff(event: SyncEvent): Boolean =
+    !event.source.contains("reminder", ignoreCase = true) &&
+        !event.source.contains("privat", ignoreCase = true) &&
+        !event.title.trimStart().startsWith("🔔") && !isBirthdayEvent(event)
+
 @Composable
 internal fun FamilyEventHandoffAction(
     session: FamilySession,
@@ -162,17 +167,18 @@ internal fun FamilyEventHandoffAction(
     deviceMemberId: String?,
     initiallyOpen: Boolean = false,
     onHandoffsChanged: () -> Unit = {},
+    onlyTask: HandoffTask? = null,
+    onStandaloneDismiss: (() -> Unit)? = null,
+    onHandoffCommitted: (HandoffTask, EventHandoff?) -> Unit = { _, _ -> },
 ) {
-    if (event.source.contains("reminder", ignoreCase = true) || event.source.contains("private", ignoreCase = true)
-        || event.title.trimStart().startsWith("🔔") || isBirthdayEvent(event)
-    ) return
+    if (!supportsEventHandoff(event)) return
     val people = members.filterNot { it.id == ALL_FAMILY_MEMBER_ID }
     val me = people.firstOrNull { it.id == deviceMemberId }
     val pushPrefs = LocalContext.current.getSharedPreferences("family_calendar", 0)
     val scope = rememberCoroutineScope()
     val key = "${session.id}:${event.id}:${me?.id.orEmpty()}"
     val lock = remember(key) { Mutex() }
-    var opened by remember(key) { mutableStateOf(initiallyOpen) }
+    var opened by remember(key) { mutableStateOf(initiallyOpen || onStandaloneDismiss != null) }
     var ready by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
     var entries by remember(key) { mutableStateOf(emptyList<EventHandoff>()) }
@@ -186,6 +192,8 @@ internal fun FamilyEventHandoffAction(
                 try {
                     entries = FamilyEventHandoffStore.load(session, event)
                     ready = true
+                    if (error?.startsWith("Ansvaret kunde inte läsas") == true ||
+                        error?.startsWith("Ansvaret behöver läsas") == true) error = null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -195,7 +203,7 @@ internal fun FamilyEventHandoffAction(
             delay(10_000)
         }
     }
-    fun change(previous: EventHandoff?, action: suspend () -> EventHandoff?) {
+    fun change(task: HandoffTask, previous: EventHandoff?, action: suspend () -> EventHandoff?) {
         val actor = me ?: return
         if (busy) return
         busy = true
@@ -204,6 +212,8 @@ internal fun FamilyEventHandoffAction(
             try {
                 lock.withLock {
                     val saved = afterConfirmedHandoffWrite(action) { updated ->
+                        entries = (entries.filterNot { it.task == task } + listOfNotNull(updated))
+                        onHandoffCommitted(task, updated)
                         FamilyHandoffUpdates.signal(session.id)
                         runCatching { onHandoffsChanged() }
                         FamilyHandoffPushPolicy.plan(event, actor.id, people.map { it.id }, previous, updated,
@@ -228,17 +238,32 @@ internal fun FamilyEventHandoffAction(
         }
     }
 
-    TextButton(onClick = { opened = true; ready = false; error = null }) { Text("Vem gör vad?") }
+    fun close() {
+        if (busy) return
+        opened = false
+        choose = null
+        onStandaloneDismiss?.invoke()
+    }
+    if (onStandaloneDismiss == null) {
+        TextButton(onClick = { opened = true; ready = false; error = null }) { Text("Vem gör vad?") }
+    }
     if (opened) AlertDialog(
-        onDismissRequest = { if (!busy) { opened = false; choose = null } },
-        title = { Text("Vem gör vad?") },
+        onDismissRequest = ::close,
+        title = { Text(if (onlyTask == HandoffTask.PICKUP) "Välj hämtare" else "Vem gör vad?") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (onlyTask != null) {
+                    Text(event.title, style = MaterialTheme.typography.titleSmall)
+                    val locale = java.util.Locale("sv", "SE")
+                    val date = event.date.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", locale))
+                    Text(listOf(date, event.time).filter(String::isNotBlank).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 if (me == null) Text("Välj vem som använder den här enheten för att ta eller fråga om ansvar.")
                 if (!ready && error == null) Text("Läser ansvaret…")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (ready) HandoffTask.entries.forEach { task ->
+                if (ready) (onlyTask?.let(::listOf) ?: HandoffTask.entries).forEach { task ->
                     val existing = entries.firstOrNull { it.task == task }
                     val status = existing?.status(event) ?: HandoffStatus.OPEN
                     val name = people.firstOrNull { it.id == existing?.assignee }?.name ?: "En familjemedlem"
@@ -253,43 +278,56 @@ internal fun FamilyEventHandoffAction(
                     }, style = MaterialTheme.typography.bodyMedium)
                     if (me != null && status == HandoffStatus.OPEN) {
                         TextButton(enabled = !busy, onClick = {
-                            change(existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
-                        }) { Text("Jag tar det") }
-                        TextButton(enabled = !busy && people.any { it.id != me.id }, onClick = { choose = task }) {
+                            change(task, existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
+                        }) { Text(if (task == HandoffTask.PICKUP) "Jag hämtar" else "Jag tar det") }
+                        if (task == HandoffTask.PICKUP && onlyTask == null) {
+                            if (existing == null) {
+                                TextButton(enabled = !busy, onClick = {
+                                    change(task, null) { FamilyEventHandoffStore.save(session, event, task, null, null, false) }
+                                }) { Text("Markera att hämtning behövs") }
+                            } else {
+                                TextButton(enabled = !busy, onClick = {
+                                    change(task, existing) { FamilyEventHandoffStore.remove(session, event, existing); null }
+                                }) { Text("Hämtning behövs inte") }
+                            }
+                        }
+                        if (onlyTask == null) TextButton(enabled = !busy && people.any { it.id != me.id }, onClick = { choose = task }) {
                             Text("Kan du ta det?")
                         }
-                        if (choose == task) {
+                        if (choose == task || (onlyTask == task && people.any { it.id != me.id })) {
                             people.filter { it.id != me.id }.forEach { person ->
                                 OutlinedButton(enabled = !busy, onClick = {
                                     choose = null
-                                    change(existing) { FamilyEventHandoffStore.save(session, event, task, existing, person.id, false) }
+                                    change(task, existing) { FamilyEventHandoffStore.save(session, event, task, existing, person.id, false) }
                                 }) { Text("Fråga ${person.name}") }
                             }
-                            TextButton(onClick = { choose = null }) { Text("Avbryt frågan") }
+                            if (onlyTask == null) TextButton(onClick = { choose = null }) { Text("Avbryt frågan") }
                         }
                     }
                     if (me != null && mine && existing != null) {
                         if (status != HandoffStatus.ACCEPTED) TextButton(enabled = !busy, onClick = {
-                            change(existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
-                        }) { Text(if (status == HandoffStatus.RECONFIRM) "Bekräfta ny tid" else "Jag tar det") }
+                            change(task, existing) { FamilyEventHandoffStore.save(session, event, task, existing, me.id, true) }
+                        }) { Text(if (status == HandoffStatus.RECONFIRM) "Bekräfta ny tid" else if (task == HandoffTask.PICKUP) "Jag hämtar" else "Jag tar det") }
                         TextButton(enabled = !busy, onClick = {
-                            change(existing) {
-                                FamilyEventHandoffStore.remove(session, event, existing)
-                                null
+                            change(task, existing) {
+                                if (task == HandoffTask.PICKUP)
+                                    FamilyEventHandoffStore.save(session, event, task, existing, null, false)
+                                else { FamilyEventHandoffStore.remove(session, event, existing); null }
                             }
                         }) { Text(if (status == HandoffStatus.REQUESTED) "Tacka nej" else "Lämna ansvaret") }
                     }
                     if (me != null && !mine && status == HandoffStatus.REQUESTED && existing != null)
                         TextButton(enabled = !busy, onClick = {
-                            change(existing) {
-                                FamilyEventHandoffStore.remove(session, event, existing)
-                                null
+                            change(task, existing) {
+                                if (task == HandoffTask.PICKUP)
+                                    FamilyEventHandoffStore.save(session, event, task, existing, null, false)
+                                else { FamilyEventHandoffStore.remove(session, event, existing); null }
                             }
                         }) { Text("Ta tillbaka frågan") }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = !busy, onClick = { opened = false; choose = null }) { Text("Stäng") } },
+        confirmButton = { TextButton(enabled = !busy, onClick = ::close) { Text("Stäng") } },
     )
 }
 

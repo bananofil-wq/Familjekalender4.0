@@ -18,7 +18,14 @@ import java.io.IOException
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -146,6 +153,19 @@ internal object OfflineMutationQueue {
             }
         }
     }
+
+    fun calendarPendingIds(session: FamilySession) = callbackFlow {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sessionKey = key(session)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (changed == sessionKey || changed == null) trySend(Unit)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate().map {
+        pending(session, "calendar_events").map { row -> row.optString("id") }.toSet()
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun pendingEvents(session: FamilySession): List<SyncEvent> {
         val ids = pending(session, "calendar_events").map { it.optString("id") }.toSet()
