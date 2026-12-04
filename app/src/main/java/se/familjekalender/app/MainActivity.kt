@@ -1427,15 +1427,26 @@ private fun SyncedApp(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    refresh()
-                    FamilyCalendarWidget.enqueueRefresh(context)
+                    scope.launch {
+                        refresh()
+                        FamilyCalendarWidget.enqueueRefresh(context)
+                    }
+                    if (error is java.io.IOException) {
+                        throw IllegalStateException(
+                            "Sparandet kunde inte bekräftas. Kontrollera aktiviteten när du är online igen.",
+                            error,
+                        )
+                    }
                     throw error
                 }
                 editEvent = null
                 handoffDirectEventId = null
                 selectedDate = date
-                refresh()
-                FamilyCalendarWidget.enqueueRefresh(context)
+                // Use the app scope so closing the editor cannot cancel the refresh.
+                scope.launch {
+                    refresh()
+                    FamilyCalendarWidget.enqueueRefresh(context)
+                }
             },
             onDelete = { deleteScope ->
                 scope.launch {
