@@ -720,10 +720,8 @@ internal object WidgetThemeColors {
                 R.id.widget_week_reminder_3,
             ).forEach { id ->
                 views.setInt(id, "setBackgroundResource", R.drawable.widget_sunset_reminder_clean)
-                // Match the reference artwork: reminder labels sit beside the
-                // amber bar, not centered in the middle of each pill.
-                views.setInt(id, "setGravity",
-                    android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL)
+                // Keep alignment in the layout. TextView.setGravity is not a
+                // supported RemoteViews action on Android 9 and breaks inflation.
             }
             // The week number must stay inside the oval on both compact and
             // expanded launchers. The XML width is fixed; do not inflate it
