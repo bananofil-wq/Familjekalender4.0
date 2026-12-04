@@ -772,7 +772,14 @@ private fun SyncedApp(
         snackbarHost = { SnackbarHost(undoSnackbar) },
         topBar = {
             if (selectedTab == 0 && uiLayoutMode != UiLayoutMode.HUGO_CHILD && deviceMemberId != null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        )
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
                     TextButton(onClick = {
                         showHandoffInbox = true
                         scope.launch { refresh() }
