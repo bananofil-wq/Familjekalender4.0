@@ -32,6 +32,14 @@ class HandoffNotificationActionTest {
         assertNull(FamilyHandoffNotificationAction.requestForDevice("family", "family", plan.key, assignee))
     }
 
+    @Test fun normalNotificationTapRetainsTheHandoffRoutingKey() {
+        val key = FamilyHandoffPushPolicy.plan(event, actor, family, null, pending, names)!!
+            .recipients.first { it.memberId == assignee }.actionKey!!
+        assertEquals(key, FamilyEventPopup.routingId(key.removePrefix("calendar:"), key, "push-id"))
+        assertEquals(key, FamilyEventPopup.routingId(key.removePrefix("calendar:"), "", "push-id"))
+        assertEquals(id, FamilyEventPopup.routingId(id, "calendar:$id", "push-id"))
+    }
+
     @Test fun notificationCanOnlyConfirmOriginalTaskMemberVersionAndTime() {
         val key = FamilyHandoffPushPolicy.plan(event, actor, family, null, pending, names)!!
             .recipients.first { it.memberId == assignee }.actionKey!!
