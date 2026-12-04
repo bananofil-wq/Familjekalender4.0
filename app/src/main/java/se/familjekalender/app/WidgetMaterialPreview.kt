@@ -84,8 +84,9 @@ private class WidgetSampleView(context: Context) : View(context) {
         // Same background, badge, action, row and reminder resources as real widgets.
         // Preview the same clean material and component drawables as the
         // installed widget. Never preview a flattened image with baked text.
-        val material = WidgetReferenceImages.image(palette.skin, "material")
-        bg(material ?: artwork.background, 0, 0, 360, 510)
+        val material = if (themeChoice == WidgetThemeColors.SUNSET) artwork.background
+            else WidgetReferenceImages.image(palette.skin, "material") ?: artwork.background
+        bg(material, 0, 0, 360, 510)
         if (salvia) {
             bg(R.drawable.widget_salvia_header, 7, 6, 353, 161)
             bg(R.drawable.widget_salvia_agenda_surface, 7, 166, 353, 500)
