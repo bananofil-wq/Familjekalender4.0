@@ -240,15 +240,16 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 else R.layout.widget_family_calendar
             val views = RemoteViews(context.packageName, layoutId)
             val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+            val activeFamily = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
+                .getString("family_id", null)
+            val cachedFamily = prefs.getString(cachedFamilyPrefKey(appWidgetId), null)
             val summary = prefs.getString(cachedSummaryPrefKey(appWidgetId), null)
+                ?.takeIf { !activeFamily.isNullOrBlank() && activeFamily == cachedFamily }
             val values = summary?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
             val today = LocalDate.now()
             val savedDate = values?.optString("date").orEmpty()
             val summaryStatus = if (savedDate.isEmpty() || savedDate == today.toString())
                 values?.optString("status") else null
-            val activeFamily = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
-                .getString("family_id", null)
-            val cachedFamily = prefs.getString(cachedFamilyPrefKey(appWidgetId), null)
             val agenda = prefs.getString(cachedRowsPrefKey(appWidgetId), null)
                 ?.takeIf { !activeFamily.isNullOrBlank() && activeFamily == cachedFamily }
                 ?.let { json ->

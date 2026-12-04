@@ -572,14 +572,15 @@ private fun SyncedApp(
     var showHandoffInbox by remember(session.id, deviceMemberId) { mutableStateOf(false) }
     var handoffLabels by remember(session.id) { mutableStateOf<Map<String, List<EventHandoff>>>(emptyMap()) }
     val handoffLabelSync = remember(session.id) { kotlinx.coroutines.sync.Mutex() }
-    suspend fun refreshHandoffLabels() {
+    suspend fun refreshHandoffLabels(fresh: Boolean = false) {
         handoffLabelSync.lock()
         try {
-            handoffLabels = FamilyHandoffLabels.load(session)
+            handoffLabels = FamilyHandoffLabels.load(session, fresh = fresh)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            handoffLabels = emptyMap()
+            // A failed request is not an authoritative removal. Rendering compares each handoff
+            // against the current event slot, so an old label is never confirmed after a reschedule.
         } finally {
             handoffLabelSync.unlock()
         }
@@ -592,19 +593,9 @@ private fun SyncedApp(
         if (identity == deviceMemberId && calendarChanges == null) calendarChanges = saved
     }
 
-    // Register a phone-specific encrypted inbox after the user picks their identity.
-    // This mailbox is never added to shared events or offline family snapshots.
+    // Refresh the encrypted inbox on launch, even when no widget is installed.
     LaunchedEffect(session.id, deviceMemberId) {
-        if (!deviceMemberId.isNullOrBlank()) {
-            try {
-                PrivateReminderSync.refreshInbox(context, session)
-                FamilyCalendarWidget.enqueueRefresh(context)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Offline and older app versions can continue using public calendar data.
-            }
-        }
+        if (!deviceMemberId.isNullOrBlank()) PrivateReminderInboxRefresh.enqueue(context)
     }
 
     // Show the last saved family data immediately if the phone starts without internet.
@@ -623,57 +614,66 @@ private fun SyncedApp(
         }
     }
 
-    suspend fun refresh() {
-        runCatching {
-            val (latestMembers, latestShopping, cloudEvents) = kotlinx.coroutines.coroutineScope {
-                // Reads are independent. Wait for the slowest read, not all three in sequence.
-                val family = async { SupabaseSync.loadMembers(session) }
-                val shopping = async { SupabaseSync.loadShopping(session) }
-                val calendar = async { SupabaseSync.loadEvents(session, includePending = false) }
-                Triple(family.await(), shopping.await(), calendar.await())
-            }
-            val latestEvents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val loadedEvents =
-                    (cloudEvents + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
-                RecurringScheduleSync.filterPausedScheduleEvents(session, loadedEvents)
-            }
-            members = latestMembers
-            shopping = latestShopping
-            events = latestEvents
-            loadedFromNetwork = true
-            val changeIdentity = deviceMemberId
-            val changeView = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    FamilyCalendarChanges.recordAuthoritative(context, session.id, changeIdentity, cloudEvents)
-                }.getOrNull()
-            }
-            if (changeIdentity == deviceMemberId && changeView != null) calendarChanges = changeView
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    FamilyOfflineCache.saveMembers(context, session, latestMembers)
-                    FamilyOfflineCache.saveShopping(context, session, latestShopping)
-                    FamilyOfflineCache.saveEvents(context, session, latestEvents)
+    val refreshLock = remember(session.id) { kotlinx.coroutines.sync.Mutex() }
+    suspend fun refresh(fresh: Boolean = true) {
+        refreshLock.lock()
+        try {
+            runCatching {
+                val (latestMembers, latestShopping, cloudEvents) = kotlinx.coroutines.coroutineScope {
+                    // Reads are independent. Wait for the slowest read, not all three in sequence.
+                    val family = async { SupabaseSync.loadMembers(session, fresh = fresh) }
+                    val shopping = async { SupabaseSync.loadShopping(session, fresh = fresh) }
+                    val calendar = async { SupabaseSync.loadEvents(session, includePending = false, fresh = fresh) }
+                    Triple(family.await(), shopping.await(), calendar.await())
+                }
+                val latestEvents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val loadedEvents =
+                        (cloudEvents + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id }
+                    RecurringScheduleSync.filterPausedScheduleEvents(session, loadedEvents)
+                }
+                val saveMembers = !loadedFromNetwork || members != latestMembers
+                val saveShopping = !loadedFromNetwork || shopping != latestShopping
+                val saveEvents = !loadedFromNetwork || events != latestEvents
+                members = latestMembers
+                shopping = latestShopping
+                events = latestEvents
+                loadedFromNetwork = true
+                val changeIdentity = deviceMemberId
+                val changeView = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        FamilyCalendarChanges.recordAuthoritative(context, session.id, changeIdentity, cloudEvents)
+                    }.getOrNull()
+                }
+                if (changeIdentity == deviceMemberId && changeView != null) calendarChanges = changeView
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        if (saveMembers) FamilyOfflineCache.saveMembers(context, session, latestMembers)
+                        if (saveShopping) FamilyOfflineCache.saveShopping(context, session, latestShopping)
+                        if (saveEvents) FamilyOfflineCache.saveEvents(context, session, latestEvents)
+                    }
                 }
             }
+                .onSuccess {
+                    if (message.startsWith("Synkfel:")) message = ""
+                }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    // Show offline items created since the last successful network refresh.
+                    val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        Triple(
+                            FamilyOfflineCache.loadMembers(context, session),
+                            FamilyOfflineCache.loadShopping(context, session),
+                            FamilyOfflineCache.loadEvents(context, session),
+                        )
+                    }
+                    saved.first?.let { members = it }
+                    saved.second?.let { shopping = it }
+                    saved.third?.let { events = it }
+                    message = "Synkfel: Visar senast sparade uppgifter."
+                }
+        } finally {
+            refreshLock.unlock()
         }
-            .onSuccess {
-                if (message.startsWith("Synkfel:")) message = ""
-            }
-            .onFailure {
-                if (it is kotlinx.coroutines.CancellationException) throw it
-                // Show offline items created since the last successful network refresh.
-                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    Triple(
-                        FamilyOfflineCache.loadMembers(context, session),
-                        FamilyOfflineCache.loadShopping(context, session),
-                        FamilyOfflineCache.loadEvents(context, session),
-                    )
-                }
-                saved.first?.let { members = it }
-                saved.second?.let { shopping = it }
-                saved.third?.let { events = it }
-                message = "Synkfel: Visar senast sparade uppgifter. ${it.message}"
-            }
     }
 
     // Event push can arrive between scheduled syncs. Fetch the latest events
@@ -681,7 +681,7 @@ private fun SyncedApp(
     LaunchedEffect(requestedEventId) {
         if (!requestedEventId.isNullOrBlank()) {
             refresh()
-            refreshHandoffLabels()
+            refreshHandoffLabels(fresh = true)
         }
     }
 
@@ -722,20 +722,30 @@ private fun SyncedApp(
             }
         }
     }
-    LaunchedEffect(session.id, sportUrl, sportMemberId, lifecycle) {
-        suspend fun syncExternalCalendars() {
-            if (sportUrl.isNotBlank()) {
-                runCatching { SupabaseSync.importSportAdmin(session, sportUrl, sportMemberId) }
-            }
-        }
-
+    LaunchedEffect(session.id, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Refresh the home widget whenever the app returns to foreground,
-            // regardless of which tab the user has selected.
             FamilyCalendarWidget.enqueueRefresh(context)
             while (isActive) {
-                syncExternalCalendars()
-                refresh()
+                refresh(fresh = false)
+                delay(30L * 60L * 1000L)
+            }
+        }
+    }
+    LaunchedEffect(session.id, sportUrl, sportMemberId, lifecycle) {
+        if (sportUrl.isBlank()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                try {
+                    val result = SupabaseSync.importSportAdmin(session, sportUrl, sportMemberId)
+                    if (result.imported > 0) {
+                        refresh()
+                        FamilyCalendarWidget.enqueueRefresh(context)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // External feed availability must not affect the family calendar.
+                }
                 delay(30L * 60L * 1000L)
             }
         }
@@ -1315,7 +1325,7 @@ private fun SyncedApp(
                     session, event, members, deviceMemberId,
                     initiallyOpen = handoffDirectEventId == event.id,
                     onHandoffsChanged = {
-                        scope.launch { refreshHandoffLabels() }
+                        scope.launch { refreshHandoffLabels(fresh = true) }
                         FamilyCalendarWidget.enqueueRefresh(context)
                     },
                 )

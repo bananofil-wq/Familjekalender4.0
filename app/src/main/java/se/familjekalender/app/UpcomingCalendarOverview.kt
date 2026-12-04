@@ -25,15 +25,27 @@ internal fun upcomingCalendarWeek(
     weekStart: LocalDate,
     today: LocalDate,
 ): UpcomingCalendarWeek {
-    val sorted = events.asSequence().sortedWith(compareBy<SyncEvent> { it.date }.thenBy { it.time }.thenBy { it.title })
     val weekEnd = weekStart.plusDays(6)
+    val firstUpcoming = maxOf(weekStart, today)
+    val activities = mutableListOf<SyncEvent>()
+    val reminders = mutableListOf<SyncEvent>()
+    if (firstUpcoming <= weekEnd) {
+        for (event in events) {
+            if (event.date < weekStart || event.date > weekEnd) continue
+            if (isOverviewReminder(event)) {
+                if (event.date >= firstUpcoming || isPermanentReminderSource(event.source)) reminders.add(event)
+            } else if (event.date >= firstUpcoming) {
+                activities.add(event)
+            }
+        }
+    }
+    val order = compareBy<SyncEvent> { it.date }.thenBy { it.time }.thenBy { it.title }
+    activities.sortWith(order)
+    reminders.sortWith(order)
     return UpcomingCalendarWeek(
-        activities = sorted.filter { !isOverviewReminder(it) && isUpcomingOverviewDate(it.date, weekStart, today) }.toList(),
-        conflicts = conflicts.filter { isUpcomingOverviewDate(it.date, weekStart, today) },
-        reminders = sorted.filter {
-            isOverviewReminder(it) && (isUpcomingOverviewDate(it.date, weekStart, today) ||
-                (!today.isAfter(weekEnd) && it.date in weekStart..weekEnd && isPermanentReminderSource(it.source)))
-        }.toList(),
+        activities = activities,
+        conflicts = conflicts.filter { it.date in firstUpcoming..weekEnd },
+        reminders = reminders,
     )
 }
 

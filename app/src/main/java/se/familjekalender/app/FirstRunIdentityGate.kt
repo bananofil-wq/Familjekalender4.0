@@ -16,14 +16,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val MAIN_PREFS = "family_calendar"
 private const val LOCATION_PREFS_IDENTITY = "family_calendar_location"
 private const val DEVICE_MEMBER_KEY = "device_member_id"
 private const val IDENTITY_CONFIRMATION_VERSION = "20260916_v2"
 
-private fun identityConfirmationKey(sessionId: String) =
+internal fun identityConfirmationKey(sessionId: String) =
     "identity_prompt_confirmed_${IDENTITY_CONFIRMATION_VERSION}_$sessionId"
 
 @Composable
@@ -54,6 +57,9 @@ fun FirstRunIdentityGate(
         mutableStateOf(mainPrefs.getBoolean(confirmationKey, false))
     }
 
+    var cachedIdentity by remember(session.id) { mutableStateOf<String?>(null) }
+    var authoritativeMembersLoaded by remember(session.id) { mutableStateOf(false) }
+
     fun persistIdentity(memberId: String, confirmedByUser: Boolean = false) {
         selectedMemberId = memberId
         mainPrefs.edit().putString(DEVICE_MEMBER_KEY, memberId).apply()
@@ -68,6 +74,7 @@ fun FirstRunIdentityGate(
         loading = true
         runCatching { SupabaseSync.loadMembers(session).filter { it.id != ALL_FAMILY_MEMBER_ID } }
             .onSuccess { loaded ->
+                authoritativeMembersLoaded = true
                 members = loaded
                 val saved = selectedMemberId
                 if (saved != null && loaded.any { it.id == saved }) {
@@ -75,38 +82,60 @@ fun FirstRunIdentityGate(
                     persistIdentity(saved)
                 } else if (saved != null) {
                     selectedMemberId = null
-                    mainPrefs.edit().remove(DEVICE_MEMBER_KEY).apply()
+                    cachedIdentity = null
+                    identityConfirmed = false
+                    mainPrefs.edit().remove(DEVICE_MEMBER_KEY).remove(confirmationKey).apply()
                     locationPrefs.edit().remove(DEVICE_MEMBER_KEY).apply()
                 }
                 error = ""
             }
-            .onFailure { error = it.message ?: "Kunde inte hämta familjemedlemmar" }
+            .onFailure {
+                if (it is CancellationException) throw it
+                if (it is SupabaseHttpError && it.status in setOf(401, 403)) {
+                    authoritativeMembersLoaded = true
+                    members = emptyList()
+                    selectedMemberId = null
+                    cachedIdentity = null
+                    identityConfirmed = false
+                    mainPrefs.edit().remove(DEVICE_MEMBER_KEY).remove(confirmationKey).apply()
+                    locationPrefs.edit().remove(DEVICE_MEMBER_KEY).apply()
+                }
+                error = "Kunde inte hämta familjemedlemmar"
+            }
         loading = false
     }
 
-    LaunchedEffect(session.id) { reloadMembers() }
-
-    // Never render the identity prompt while the saved identity is still being validated.
-    // Otherwise "Vem är du?" flashes briefly on every app launch before members finish loading.
-    if (loading) {
-        Surface(color = Bg, modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 2.dp,
-                )
+    LaunchedEffect(session.id) {
+        val savedId = selectedMemberId?.takeIf { identityConfirmed && it != ALL_FAMILY_MEMBER_ID }
+        if (savedId != null) {
+            launch {
+                // Both the confirmation and the snapshot must be for this exact family/member.
+                val cached = withContext(Dispatchers.IO) {
+                    FamilyOfflineCache.loadMembers(context, session)?.any { it.id == savedId } == true
+                }
+                if (cached && !authoritativeMembersLoaded && selectedMemberId == savedId) {
+                    cachedIdentity = savedId
+                }
             }
         }
+        reloadMembers()
+    }
+
+    val chosen = selectedMemberId
+    if (identityConfirmed && chosen != null &&
+        (if (authoritativeMembersLoaded) members.any { it.id == chosen } else cachedIdentity == chosen)
+    ) {
+        // Keep the content composed when revalidation merely confirms the cached identity.
+        key(session.id, chosen) { content() }
         return
     }
 
-    val chosenIsValid =
-        identityConfirmed && selectedMemberId != null && members.any { it.id == selectedMemberId }
-    if (chosenIsValid) {
-        content()
+    if (loading) {
+        Surface(color = Bg, modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+            }
+        }
         return
     }
 
@@ -230,7 +259,7 @@ fun FirstRunIdentityGate(
                                             0xFFB47CFF,
                                         )
                                         val loaded =
-                                            SupabaseSync.loadMembers(session).filter {
+                                            SupabaseSync.loadMembers(session, fresh = true).filter {
                                                 it.id != ALL_FAMILY_MEMBER_ID
                                             }
                                         members = loaded

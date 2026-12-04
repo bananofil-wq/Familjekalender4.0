@@ -17,6 +17,9 @@ import java.util.Date
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,6 +62,9 @@ data class SyncEvent(
     val seriesId: String? = null,
 )
 
+internal class SupabaseHttpError(val status: Int, details: String) :
+    IllegalStateException("Serverfel $status: $details")
+
 object SupabaseSync {
     suspend fun createFamily(name: String): FamilySession =
         withContext(Dispatchers.IO) {
@@ -88,7 +94,14 @@ object SupabaseSync {
             FamilySession(row.getString("id"), row.getString("name"), row.getString("join_code"))
         }
 
-    suspend fun loadMembers(session: FamilySession): List<SyncMember> =
+    private val memberReads = FamilyReadCoordinator<FamilySession, List<SyncMember>>()
+    private val shoppingReads = FamilyReadCoordinator<FamilySession, List<SyncShoppingItem>>()
+    private val eventReads = FamilyReadCoordinator<Triple<FamilySession, LocalDate?, LocalDate?>, List<SyncEvent>>()
+
+    suspend fun loadMembers(session: FamilySession, fresh: Boolean = false): List<SyncMember> =
+        if (fresh) fetchMembers(session) else memberReads.read(session) { fetchMembers(session) }
+
+    private suspend fun fetchMembers(session: FamilySession): List<SyncMember> =
         withContext(Dispatchers.IO) {
             val result =
                 request(
@@ -146,7 +159,10 @@ object SupabaseSync {
             )
         }
 
-    suspend fun loadShopping(session: FamilySession): List<SyncShoppingItem> =
+    suspend fun loadShopping(session: FamilySession, fresh: Boolean = false): List<SyncShoppingItem> =
+        if (fresh) fetchShopping(session) else shoppingReads.read(session) { fetchShopping(session) }
+
+    private suspend fun fetchShopping(session: FamilySession): List<SyncShoppingItem> =
         withContext(Dispatchers.IO) {
             val result =
                 request(
@@ -295,13 +311,36 @@ object SupabaseSync {
             }
         }
 
-    suspend fun loadEvents(session: FamilySession, includePending: Boolean = true): List<SyncEvent> =
-        withContext(Dispatchers.IO) {
-            // Recurring reminders are stored as separate dated rows. The server
-            // caps unpaged queries (typically 1,000 rows); ordering oldest-first
-            // previously dropped newer weekly occurrences from the widget.
-            // Fetch every page in a stable order so the calendar and widget both
-            // receive the current week's real stored occurrences.
+    suspend fun loadEvents(
+        session: FamilySession, includePending: Boolean = true, fresh: Boolean = false,
+    ): List<SyncEvent> = loadCalendarEvents(session, null, null, includePending, fresh)
+
+    internal suspend fun loadWidgetEvents(session: FamilySession, from: LocalDate, through: LocalDate): List<SyncEvent> =
+        loadCalendarEvents(session, from, through, includePending = true, fresh = false)
+
+    private suspend fun loadCalendarEvents(
+        session: FamilySession, from: LocalDate?, through: LocalDate?, includePending: Boolean, fresh: Boolean,
+    ): List<SyncEvent> {
+        val cloud = if (fresh) fetchCalendarEvents(session, from, through)
+            else eventReads.read(Triple(session, from, through)) { fetchCalendarEvents(session, from, through) }
+        if (!includePending) return cloud
+        return withContext(Dispatchers.IO) {
+            val pending = OfflineMutationQueue.pendingEvents(session)
+            (cloud + if (from != null && through != null) {
+                pending.filter { widgetEventInCacheWindow(it, from, through) }
+            } else pending).distinctBy { it.id }
+        }
+    }
+
+    private suspend fun fetchCalendarEvents(
+        session: FamilySession, from: LocalDate?, through: LocalDate?,
+    ): List<SyncEvent> = withContext(Dispatchers.IO) {
+            val dateFilter = if (from != null && through != null) {
+                val lower = from.atStartOfDay(STOCKHOLM).toInstant()
+                val upper = through.plusDays(1).atStartOfDay(STOCKHOLM).toInstant()
+                "&starts_at=lt.$upper&or=(starts_at.gte.$lower,ends_at.gt.$lower,source.ilike.reminder_persistent*)"
+            } else ""
+            // App history and the bounded widget query both use stable pagination.
             val pageSize = 500
             buildList {
                 var offset = 0
@@ -309,7 +348,7 @@ object SupabaseSync {
                     val page = JSONArray(
                         request(
                             "GET",
-                            "/rest/v1/calendar_events?select=id,title,starts_at,ends_at,member_id,source,series_id&family_id=eq.${session.id}&order=starts_at.asc,id.asc&limit=$pageSize&offset=$offset",
+                            "/rest/v1/calendar_events?select=id,title,starts_at,ends_at,member_id,source,series_id&family_id=eq.${session.id}$dateFilter&order=starts_at.asc,id.asc&limit=$pageSize&offset=$offset",
                             familyCode = session.code,
                         )
                     )
@@ -349,8 +388,6 @@ object SupabaseSync {
                     }
                     offset += page.length()
                 } while (page.length() == pageSize)
-            }.let { cloud ->
-                if (includePending) (cloud + OfflineMutationQueue.pendingEvents(session)).distinctBy { it.id } else cloud
             }
         }
 
@@ -589,7 +626,17 @@ object SupabaseSync {
         snapshots.size
     }
 
+    private val sportImportLock = Mutex()
+
     suspend fun importSportAdmin(
+        session: FamilySession,
+        webcalUrl: String,
+        memberId: String?,
+    ): SportAdminImportResult = sportImportLock.withLock {
+        importSportAdminLocked(session, webcalUrl, memberId)
+    }
+
+    private suspend fun importSportAdminLocked(
         session: FamilySession,
         webcalUrl: String,
         memberId: String?,
@@ -603,6 +650,7 @@ object SupabaseSync {
             val now = ZonedDateTime.now(STOCKHOLM)
             val recurrenceWindowStart = Date.from(now.minusMonths(1).toInstant())
             val recurrenceHorizon = Date.from(now.plusMonths(12).toInstant())
+            val candidates = linkedMapOf<String, JSONObject>()
             var imported = 0
             var failed = 0
             var firstError: String? = null
@@ -615,6 +663,7 @@ object SupabaseSync {
             }
 
             for (event in calendar.getEvents()) {
+                ensureActive()
                 val uid = event.getUid()?.getValue()
                 if (uid.isNullOrBlank()) {
                     recordFailure("SportAdmin-händelse saknar UID")
@@ -695,30 +744,36 @@ object SupabaseSync {
                             .put("source", "sportadmin")
                             .put("external_id", externalId)
 
-                    if (end != null && end.isAfter(start)) {
-                        body.put("ends_at", end.toOffsetDateTime().toString())
-                    }
-                    if (memberId == null || memberId == ALL_FAMILY_MEMBER_ID) {
-                        body.put("member_id", JSONObject.NULL)
-                    } else {
-                        body.put("member_id", memberId)
-                    }
-                    if (location != null) {
-                        body.put("location", location)
-                    }
+                    body.put("ends_at", end?.takeIf { it.isAfter(start) }?.toOffsetDateTime()?.toString() ?: JSONObject.NULL)
+                    body.put("member_id", memberId?.takeUnless { it == ALL_FAMILY_MEMBER_ID } ?: JSONObject.NULL)
+                    body.put("location", location ?: JSONObject.NULL)
+                    candidates[externalId] = body
+                }
+            }
 
+            if (candidates.isNotEmpty()) {
+                val existing = loadSportAdminRows(session)
+                val changed = candidates.filter { (id, row) ->
+                    val old = existing[id]
+                    old == null || !sportAdminEquals(old, row)
+                }
+                for (batch in changed.values.chunked(40)) {
+                    ensureActive()
                     try {
                         request(
                             "POST",
                             "/rest/v1/calendar_events?on_conflict=family_id,source,external_id",
-                            body,
+                            JSONArray().apply { batch.forEach { put(it) } },
                             session.code,
                             preferRepresentation = false,
                             preferExtra = "resolution=merge-duplicates",
                         )
-                        imported++
+                        imported += batch.size
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
-                        recordFailure(error.message ?: "$externalId kunde inte importeras")
+                        failed += batch.size - 1
+                        recordFailure(error.message ?: "En grupp SportAdmin-aktiviteter kunde inte importeras")
                     }
                 }
             }
@@ -729,6 +784,25 @@ object SupabaseSync {
                 firstError = firstError,
             )
         }
+
+    private fun loadSportAdminRows(session: FamilySession): Map<String, JSONObject> = buildMap {
+        val limit = 500
+        var offset = 0
+        do {
+            val page = JSONArray(request(
+                "GET",
+                "/rest/v1/calendar_events?family_id=eq.${session.id}&source=eq.sportadmin" +
+                    "&select=external_id,title,starts_at,ends_at,member_id,location" +
+                    "&order=external_id.asc,id.asc&limit=$limit&offset=$offset",
+                familyCode = session.code,
+            ))
+            repeat(page.length()) { index ->
+                val row = page.getJSONObject(index)
+                if (!row.isNull("external_id")) put(row.getString("external_id"), row)
+            }
+            offset += page.length()
+        } while (page.length() == limit)
+    }
 
     suspend fun loadShoppingInterestTerms(session: FamilySession): List<String> =
         withContext(Dispatchers.IO) {
@@ -969,7 +1043,7 @@ object SupabaseSync {
                 }
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                throw IllegalStateException("Serverfel $code: $text")
+                throw SupabaseHttpError(code, text)
             }
             text.ifBlank { "[]" }
         } finally {
@@ -1068,7 +1142,7 @@ object SupabaseSync {
                 }
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                throw IllegalStateException("Serverfel $code: $text")
+                throw SupabaseHttpError(code, text)
             }
             text.ifBlank { "[]" }
         } finally {

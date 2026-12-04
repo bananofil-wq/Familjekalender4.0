@@ -55,39 +55,34 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
 
             val session = FamilySession(id, name ?: "Min familj", code)
 
+            val today = LocalDate.now(java.time.ZoneId.of("Europe/Stockholm"))
+            val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val cacheFrom = weekStart.minusDays(1)
+            val cacheUntil = weekStart.plusDays(13)
+
             // Each network request has its own error boundary: never let a failed
             // calendar request hide a successful To-Do or shopping refresh.
             val loaded = coroutineScope {
-                val events = async { fetchSafely("aktiviteter") { SupabaseSync.loadEvents(session) } }
+                val events = async { fetchSafely("aktiviteter") { SupabaseSync.loadWidgetEvents(session, cacheFrom, cacheUntil) } }
                 val members = async { fetchSafely("familjemedlemmar") { SupabaseSync.loadMembers(session) } }
                 val shopping = async { fetchSafely("inköp") { SupabaseSync.loadShopping(session) } }
                 val handoffs = async { fetchSafely("hämtansvar") { FamilyHandoffLabels.load(session) } }
                 val todos = async {
                     fetchSafely("To-Do") { withContext(Dispatchers.IO) { TodoSync.load(session) } }
                 }
-                val privateInbox = async {
-                    try {
-                        PrivateReminderSync.refreshInbox(applicationContext, session)
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // Do not interrupt ordinary family widget refresh on private sync errors.
-                    }
-                }
-                val result = LoadedWidgetData(
+                LoadedWidgetData(
                     events = events.await(),
                     members = members.await(),
                     shopping = shopping.await(),
                     todos = todos.await(),
                     handoffs = handoffs.await(),
                 )
-                privateInbox.await()
-                result
             }
 
-            val today = LocalDate.now()
-            val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            val cacheUntil = weekStart.plusDays(13)
+            // Do not publish a delayed refresh from a family that is no longer active.
+            if (prefs.getString("family_id", null) != session.id ||
+                prefs.getString("family_code", null) != session.code
+            ) return Result.success()
 
             val events = loaded.events.value ?: FamilyOfflineCache.loadEvents(applicationContext, session)
             val members = (
@@ -97,9 +92,7 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
 
             // An app-side offline snapshot can restore data to a newly created widget.
             // Existing widget rows are preferred over an older offline snapshot.
-            loaded.events.value?.let {
-                runCatching { FamilyOfflineCache.saveEvents(applicationContext, session, it) }
-            }
+            // Bounded widget results must never replace the app's complete offline history.
             loaded.members.value?.let {
                 runCatching { FamilyOfflineCache.saveMembers(applicationContext, session, it) }
             }
@@ -112,10 +105,8 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
 
             // Keep dated rows in the cache for the reminders footer, tomorrow's
             // preview and the offline clock transition without fetching again.
-            val cacheFrom = weekStart.minusDays(1)
-            val upcomingEvents = events?.filter { event ->
-                event.date in cacheFrom..cacheUntil ||
-                    (isPermanentReminderSource(event.source) && !event.date.isAfter(cacheUntil))
+            val upcomingEvents = events?.filter {
+                widgetEventInCacheWindow(it, cacheFrom, cacheUntil)
             }?.sortedWith(
                 compareBy<SyncEvent> { it.date }
                     .thenBy { parseMinute(it.time) ?: Int.MAX_VALUE }
@@ -123,13 +114,7 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
             )
             val handoffs = loaded.handoffs.value.orEmpty()
             val handoffNames = members.mapValues { it.value.name }
-            val refreshedRows = upcomingEvents?.let { matching ->
-                JSONArray().apply {
-                    matching.groupBy { it.date }.forEach { (date, dayEvents) ->
-                        appendEvents(dayEvents, date, members, handoffs, handoffNames)
-                    }
-                }
-            }
+            val previousLabelsNeeded = loaded.handoffs.failed || loaded.members.failed
 
             widgetIds.forEach { widgetId ->
                 val widgetPrefs = applicationContext.getSharedPreferences(
@@ -152,6 +137,27 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                 val previousRows = widgetPrefs.getString(
                     FamilyCalendarWidget.cachedRowsPrefKey(widgetId), null
                 )?.let { runCatching { JSONArray(it) }.getOrNull() }
+                val previousPickups = if (storedFamilyId == session.id && previousLabelsNeeded) {
+                    buildMap {
+                        if (previousRows != null) repeat(previousRows.length()) { index ->
+                            val row = previousRows.optJSONObject(index) ?: return@repeat
+                            val pickup = row.optString("pickup")
+                            val slot = row.optString("slot")
+                            val assignee = row.optString("pickupAssignee")
+                            if (pickup.isNotBlank() && slot.isNotBlank() && assignee.isNotBlank()) {
+                                put(row.optString("eventId"), WidgetPickup(slot, pickup, assignee))
+                            }
+                        }
+                    }
+                } else emptyMap()
+                val refreshedRows = upcomingEvents?.let { matching ->
+                    JSONArray().apply {
+                        matching.groupBy { it.date }.forEach { (date, dayEvents) ->
+                            appendEvents(dayEvents, date, members, handoffs, handoffNames,
+                                previousPickups, loaded.handoffs.failed, loaded.members.failed)
+                        }
+                    }
+                }
                 val hasCurrentRows = previousRows?.let { array ->
                     (0 until array.length()).any { index ->
                         val date = array.optJSONObject(index)?.optString("date").orEmpty()
@@ -250,12 +256,17 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
         val handoffs: FetchResult<Map<String, List<EventHandoff>>>,
     )
 
+    private data class WidgetPickup(val slot: String, val text: String, val assignee: String)
+
     private fun JSONArray.appendEvents(
         events: List<SyncEvent>,
         date: LocalDate,
         members: Map<String, SyncMember>,
         handoffs: Map<String, List<EventHandoff>>,
         handoffNames: Map<String, String>,
+        previousPickups: Map<String, WidgetPickup>,
+        handoffsFailed: Boolean,
+        membersFailed: Boolean,
     ) {
         events.forEach { event ->
             val memberKey = event.memberId ?: ALL_FAMILY_MEMBER_ID
@@ -269,6 +280,16 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                 birthday -> activity.removePrefix("🌈").trimStart()
                 laundry -> activity.removePrefix("🧺").trimStart()
                 else -> widgetActivityIcon(activity) + "  " + activity
+            }
+            val eventHandoffs = handoffs[event.id].orEmpty()
+            val confirmed = eventHandoffs.firstOrNull {
+                it.task == HandoffTask.PICKUP && it.status(event) == HandoffStatus.ACCEPTED
+            }
+            val slot = handoffSlot(event)
+            val pickup = widgetConfirmedPickup(event, eventHandoffs, handoffNames)
+            val prior = previousPickups[event.id]?.takeIf {
+                it.slot == slot && !reminder && !birthday && !event.source.contains("privat", true) &&
+                    (handoffsFailed || (membersFailed && it.assignee == confirmed?.assignee))
             }
             put(
                 JSONObject()
@@ -284,7 +305,9 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
                     .put("color", members[memberKey]?.colorArgb?.toInt() ?: 0xFF69B9F4.toInt())
                     .put("time", timeTextOrNull(event).orEmpty())
                     .put("endDate", event.endDate?.toString().orEmpty())
-                    .put("pickup", widgetConfirmedPickup(event, handoffs[event.id].orEmpty(), handoffNames).orEmpty())
+                    .put("slot", slot)
+                    .put("pickup", pickup ?: prior?.text.orEmpty())
+                    .put("pickupAssignee", if (pickup != null) confirmed?.assignee.orEmpty() else prior?.assignee.orEmpty())
             )
         }
     }

@@ -149,16 +149,19 @@ internal object OfflineMutationQueue {
 
     fun pendingEvents(session: FamilySession): List<SyncEvent> {
         val ids = pending(session, "calendar_events").map { it.optString("id") }.toSet()
+        if (ids.isEmpty()) return emptyList()
         return FamilyOfflineCache.loadEvents(context, session).orEmpty().filter { it.id in ids }
     }
 
     fun pendingShopping(session: FamilySession): List<SyncShoppingItem> {
         val ids = pending(session, "shopping_items").map { it.optString("id") }.toSet()
+        if (ids.isEmpty()) return emptyList()
         return FamilyOfflineCache.loadShopping(context, session).orEmpty().filter { it.id in ids }
     }
 
     fun pendingTodo(session: FamilySession): List<SyncTodoItem> {
         val ids = pending(session, "todo_items").map { it.optString("id") }.toSet()
+        if (ids.isEmpty()) return emptyList()
         return FamilyOfflineCache.loadTodo(context, session).orEmpty().filter { it.id in ids }
     }
 
