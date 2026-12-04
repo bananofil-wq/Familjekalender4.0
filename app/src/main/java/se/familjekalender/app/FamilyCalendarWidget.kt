@@ -29,11 +29,8 @@ import java.util.concurrent.TimeUnit
  * Extras alone do not count; theme and revision must be in Intent.data to
  * ensure activity rows are re-rendered after switching widget appearance.
  */
-internal fun widgetListIdentity(
-    appWidgetId: Int, choice: String, revision: Int, localDataRevision: Long = 0,
-): String =
-    "familjekalender://widget/list/$appWidgetId?theme=$choice&revision=$revision" +
-        if (localDataRevision == 0L) "" else "&localData=$localDataRevision"
+internal fun widgetListIdentity(appWidgetId: Int, choice: String, revision: Int): String =
+    "familjekalender://widget/list/$appWidgetId?theme=$choice&revision=$revision"
 
 class FamilyCalendarWidget : AppWidgetProvider() {
 
@@ -142,7 +139,6 @@ class FamilyCalendarWidget : AppWidgetProvider() {
         internal fun cachedSummaryPrefKey(appWidgetId: Int) = "cached_summary_$appWidgetId"
 
         internal fun cachedRowsPrefKey(appWidgetId: Int) = "cached_rows_$appWidgetId"
-        internal fun localDataRevisionPrefKey(appWidgetId: Int) = "local_data_revision_$appWidgetId"
 
         internal fun cachedFamilyPrefKey(appWidgetId: Int) = "cached_family_$appWidgetId"
 
@@ -304,7 +300,6 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                     val identity = widgetListIdentity(
                         appWidgetId, theme, WidgetThemeColors.revision(context),
-                        prefs.getLong(localDataRevisionPrefKey(appWidgetId), 0L),
                     )
                     // Invalidate any host-side cached rows from the older click binding.
                     data = Uri.parse(if (salvia) "$identity&tapRoute=2" else identity)

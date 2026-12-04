@@ -31,12 +31,4 @@ class CalendarLocalWritesTest {
         assertEquals(emptyList<SyncEvent>(), log.mergeAfter(family.copy(code = "OTHER"), 0L, emptyList()))
         assertEquals(listOf(event("one")), log.mergeAfter(family, 0L, emptyList()))
     }
-
-    @Test
-    fun aLocalSaveChangesTheListAdapterWithoutChangingTheme() {
-        assertEquals(
-            "familjekalender://widget/list/42?theme=MIDNATT_WIDGET&revision=1&localData=4",
-            widgetListIdentity(42, "MIDNATT_WIDGET", 1, 4),
-        )
-    }
 }
