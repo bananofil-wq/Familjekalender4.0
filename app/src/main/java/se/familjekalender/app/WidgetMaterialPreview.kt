@@ -93,7 +93,12 @@ private class WidgetSampleView(context: Context) : View(context) {
         label("Vecka 46 · 2 aktiviteter idag", 84f, 69f, 13f, palette.muted)
 
         bg(artwork.refresh, 304, 20, 350, 66)
-        label("+", 316f, 53f, 34f, palette.controlInk, true)
+        val slate = themeChoice == WidgetThemeColors.SLATE
+        label("+", 316f, 53f, 34f, if (slate) palette.accent else palette.controlInk, true)
+        if (slate) {
+            bg(artwork.todo, 304, 70, 350, 96)
+            label("↻", 318f, 90f, 20f, palette.accent, true)
+        }
         bg(artwork.todo, 13, 105, 173, 151)
         bg(artwork.shopping, 186, 105, 347, 151)
         if (premium) {

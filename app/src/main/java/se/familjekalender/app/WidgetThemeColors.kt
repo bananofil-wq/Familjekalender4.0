@@ -17,6 +17,7 @@ internal object WidgetThemeColors {
     private const val PREF_REVISION = "widget_visual_theme_revision"
     const val ORIGINAL = "ORIGINAL_WIDGET"
     const val SUNSET = "PREMIUM_SUNSET"
+    const val SLATE = "SLATE_WIDGET"
     // One-time upgrade: the user asked for Solnedgång, but the old APK
     // persisted ORIGINAL_WIDGET even after the new style was installed.
     private const val SUNSET_ACTIVATED = "widget_sunset_activated_20261114_v2"
@@ -118,6 +119,13 @@ internal object WidgetThemeColors {
     fun premiumLook(choice: String): PremiumLook? =
         premiumLooks.firstOrNull { it.id == choice }
 
+    // Only the three choices offered in Settings may persist. Skiffer deliberately
+    // uses Nuvarande's layout so every existing tap target (including refresh) survives.
+    private val selectableChoices = setOf(ORIGINAL, SUNSET, SLATE)
+
+    internal fun normalizedChoice(choice: String?): String =
+        choice?.takeIf { it in selectableChoices } ?: SUNSET
+
     /**
      * The Solnedgång rollout must migrate a previously installed Nuvarande
      * widget as well, otherwise the launcher keeps the old blue layout forever.
@@ -135,10 +143,9 @@ internal object WidgetThemeColors {
         }
         val choice = prefs.getString(PREF_KEY, SUNSET)
         // If a retired choice is stored, safely migrate to Solnedgång.
-        return if (choice == ORIGINAL || choice == SUNSET) choice else {
-            prefs.edit().putString(PREF_KEY, SUNSET).apply()
-            SUNSET
-        }
+        val selected = normalizedChoice(choice)
+        if (selected != choice) prefs.edit().putString(PREF_KEY, selected).apply()
+        return selected
     }
 
     fun selectedTheme(context: Context): CleanVisualTheme? = null
@@ -149,7 +156,7 @@ internal object WidgetThemeColors {
 
     @Synchronized
     fun saveChoice(context: Context, choice: String): Boolean {
-        val normalized = if (choice == ORIGINAL || choice == SUNSET) choice else SUNSET
+        val normalized = normalizedChoice(choice)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Increment even when reselecting the same theme. This gives users a
         // reliable way to force the launcher to rebuild a stale list adapter.
@@ -408,12 +415,43 @@ internal object WidgetThemeColors {
         val weekBadge: Int,
     )
 
-    fun previewPalette(choice: String): Palette =
-        premiumLook(choice)?.let { premiumPalette(it) }
-            ?: if (choice == ORIGINAL) palette(null)
-            else palette(resolveCleanVisualTheme(choice))
+    private val slatePalette = Palette(
+        skin = Skin.CLASSIC,
+        root = R.drawable.widget_slate_background,
+        row = R.drawable.widget_slate_row,
+        text = 0xFFEFF6FC.toInt(),
+        muted = 0xFFB4C7DC.toInt(),
+        accent = 0xFFA8D6F5.toInt(),
+        onAccent = 0xFF152537.toInt(),
+        badgeDay = R.drawable.widget_slate_badge_day,
+        badgeNumber = R.drawable.widget_slate_badge_number,
+        dayInk = 0xFF152537.toInt(),
+        numberInk = 0xFFEFF6FC.toInt(),
+        controlInk = 0xFFE1EFFC.toInt(),
+    )
+
+    fun previewPalette(choice: String): Palette = when (choice) {
+        SLATE -> slatePalette
+        ORIGINAL -> palette(null)
+        else -> premiumLook(choice)?.let { premiumPalette(it) }
+            ?: palette(resolveCleanVisualTheme(choice))
+    }
 
     fun previewMaterials(choice: String): PreviewMaterials {
+        if (choice == SLATE) {
+            return PreviewMaterials(
+                background = R.drawable.widget_slate_background,
+                badgeDay = R.drawable.widget_slate_badge_day,
+                badgeNumber = R.drawable.widget_slate_badge_number,
+                todo = R.drawable.widget_slate_control,
+                shopping = R.drawable.widget_slate_control,
+                refresh = R.drawable.widget_slate_add,
+                row = R.drawable.widget_slate_row,
+                reminder = R.drawable.widget_slate_reminders,
+                reminderRow = R.drawable.widget_slate_row,
+                weekBadge = android.R.color.transparent,
+            )
+        }
         if (choice == SUNSET) {
             return PreviewMaterials(
                 background = R.drawable.widget_sunset_material_v2,
@@ -490,6 +528,7 @@ internal object WidgetThemeColors {
 
     fun colors(context: Context): Palette {
         val selection = savedChoice(context)
+        if (selection == SLATE) return slatePalette
         return premiumLook(selection)?.let { premiumPalette(it) }
             ?: palette(selectedTheme(context))
     }
@@ -531,8 +570,10 @@ internal object WidgetThemeColors {
     /** Only add style actions; never replace the widget's date, event data, or click actions. */
     fun apply(context: Context, views: RemoteViews) {
         val style = colors(context)
-        val premium = premiumLook(savedChoice(context))
-        val sunset = savedChoice(context) == SUNSET
+        val choice = savedChoice(context)
+        val premium = premiumLook(choice)
+        val sunset = choice == SUNSET
+        val slate = choice.takeIf { it == SLATE }?.let(::previewMaterials)
         // Apply the classic resources as well, so switching BACK from a selected
         // skin fully restores the original widget without re-adding it to the launcher.
         if (premium != null) {
@@ -568,7 +609,7 @@ internal object WidgetThemeColors {
             // Reverting to either approved legacy theme must be lossless.
             views.setViewVisibility(R.id.widget_premium_art, android.view.View.GONE)
             views.setInt(R.id.widget_quick_add, "setBackgroundResource",
-                R.drawable.widget_add_gloss)
+                slate?.refresh ?: R.drawable.widget_add_gloss)
             views.setViewVisibility(R.id.widget_refresh, android.view.View.VISIBLE)
             views.setViewVisibility(R.id.widget_section_separator, android.view.View.VISIBLE)
             views.setTextColor(R.id.widget_week_reminders_title, 0xFFF2F5FA.toInt())
@@ -590,9 +631,16 @@ internal object WidgetThemeColors {
         views.setTextColor(R.id.widget_status, style.muted)
         views.setTextColor(R.id.widget_warning, style.muted)
         views.setTextColor(R.id.widget_ai_insight, style.muted)
-        views.setTextColor(R.id.widget_quick_add, premium?.accent ?: style.text)
+        views.setTextColor(R.id.widget_quick_add, premium?.accent ?: if (slate != null) style.accent else style.text)
         views.setTextColor(R.id.widget_refresh, style.text)
-        if (style.skin == Skin.CLASSIC) {
+        if (slate != null) {
+            views.setInt(R.id.widget_todo, "setBackgroundResource", slate.todo)
+            views.setInt(R.id.widget_shopping, "setBackgroundResource", slate.shopping)
+            views.setInt(R.id.widget_refresh, "setBackgroundResource", slate.todo)
+            views.setTextColor(R.id.widget_todo, style.controlInk)
+            views.setTextColor(R.id.widget_shopping, style.controlInk)
+            views.setTextColor(R.id.widget_refresh, style.accent)
+        } else if (style.skin == Skin.CLASSIC) {
             // Restore the original date/shortcut/control surfaces after a theme change.
             views.setInt(R.id.widget_todo, "setBackgroundResource", R.drawable.widget_action_green)
             views.setInt(R.id.widget_shopping, "setBackgroundResource", R.drawable.widget_action_blue)
@@ -638,7 +686,7 @@ internal object WidgetThemeColors {
             Skin.NORDIC_DUSK -> R.drawable.widget_premium_nordic_dusk_week_badge
             else -> R.drawable.widget_reminder_week_badge
         }
-        views.setInt(R.id.widget_week_reminders, "setBackgroundResource", reminderBackground)
+        views.setInt(R.id.widget_week_reminders, "setBackgroundResource", slate?.reminder ?: reminderBackground)
         // Nuvarande: remove the extra raised capsule behind V46. It was
         // visually fighting with the week number. Show clean gold text only.
         views.setInt(
@@ -646,7 +694,7 @@ internal object WidgetThemeColors {
             if (premium == null) android.R.color.transparent else weekBadge,
         )
         views.setTextColor(R.id.widget_week_reminders_week,
-            premium?.text ?: 0xFFF0CEA0.toInt())
+            premium?.text ?: if (slate != null) style.accent else 0xFFF0CEA0.toInt())
         intArrayOf(
             R.id.widget_birthday_1, R.id.widget_birthday_2,
             R.id.widget_private_reminder_1, R.id.widget_private_reminder_2,
@@ -657,7 +705,7 @@ internal object WidgetThemeColors {
             R.id.widget_week_reminder_1, R.id.widget_week_reminder_2,
             R.id.widget_week_reminder_3,
         ).forEach { id ->
-            views.setInt(id, "setBackgroundResource", reminderRow)
+            views.setInt(id, "setBackgroundResource", slate?.reminderRow ?: reminderRow)
             // The clean reminder pills have an inset accent marker on the
             // left. Move live text past that marker only for premium skins.
             if (premium != null) {
