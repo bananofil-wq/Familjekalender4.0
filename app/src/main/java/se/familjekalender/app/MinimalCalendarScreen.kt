@@ -190,17 +190,18 @@ internal fun MinimalCalendarScreen(
     val memberById = remember(members) { members.associateBy { it.id } }
     val eventsByDate = remember(events) { events.groupBy { it.date } }
     val selectedEvents =
-        remember(events, selectedDate) {
-            events
-                .filter { it.date == selectedDate }
+        remember(eventsByDate, selectedDate) {
+            eventsByDate[selectedDate].orEmpty()
                 .sortedWith(compareBy<SyncEvent> { it.time }.thenBy { it.title })
         }
-    val selectedConflicts =
-        remember(events, members, selectedDate) {
-            analyzeCalendarConflicts(events, members, selectedDate)
+    val allConflicts by produceState(emptyList<CalendarConflict>(), events, members) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            analyzeCalendarConflicts(events, members)
         }
-    val allConflicts = remember(events, members) { analyzeCalendarConflicts(events, members) }
-    val conflictDates = remember(allConflicts) { allConflicts.map { it.date }.toSet() }
+    }
+    val selectedConflicts = remember(allConflicts, selectedDate) {
+        allConflicts.filter { it.date == selectedDate }
+    }
 
     val weekStart =
         remember(selectedDate) {
@@ -208,11 +209,7 @@ internal fun MinimalCalendarScreen(
         }
     val weekEnd = remember(weekStart) { weekStart.plusDays(6) }
     val selectedDayActivities =
-        remember(events, selectedDate) {
-            events
-                .filter { it.date == selectedDate && !isCleanReminderEvent(it) }
-                .sortedWith(compareBy<SyncEvent> { it.time }.thenBy { it.title })
-        }
+        remember(selectedEvents) { selectedEvents.filterNot(::isCleanReminderEvent) }
     val upcomingWeek = remember(events, allConflicts, weekStart, today) {
         upcomingCalendarWeek(events, allConflicts, weekStart, today)
     }

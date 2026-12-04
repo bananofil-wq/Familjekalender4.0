@@ -46,22 +46,33 @@ private fun conflictMinutes(value: String?): Int? {
     return parsed.hour * 60 + parsed.minute
 }
 
-private fun conflictEndDate(event: SyncEvent): LocalDate {
-    val start = conflictMinutes(event.time) ?: return event.date
-    val end = conflictMinutes(event.endTime) ?: return event.date
-    val explicit = event.endDate
-    if (explicit != null && !explicit.isBefore(event.date)) return explicit
-    return if (end <= start) event.date.plusDays(1) else event.date
+private data class TimedConflictEvent(
+    val index: Int,
+    val event: SyncEvent,
+    val startMinutes: Int?,
+    val endMinutes: Int?,
+    val lastDate: LocalDate,
+) {
+    fun intervalOn(date: LocalDate): ConflictInterval? {
+        val start = startMinutes ?: return null
+        return ConflictInterval(
+            ChronoUnit.DAYS.between(date, event.date).toInt() * 1440 + start,
+            endMinutes?.let { ChronoUnit.DAYS.between(date, lastDate).toInt() * 1440 + it },
+        )
+    }
 }
 
-/** Absolute event minutes relative to the day being checked; supports previous-day starts. */
-private fun conflictInterval(event: SyncEvent, comparedWith: LocalDate): ConflictInterval? {
-    val startTime = conflictMinutes(event.time) ?: return null
-    val start = ChronoUnit.DAYS.between(comparedWith, event.date).toInt() * 1440 + startTime
-    val endTime = conflictMinutes(event.endTime)
-    if (endTime == null) return ConflictInterval(start, null)
-    val end = ChronoUnit.DAYS.between(comparedWith, conflictEndDate(event)).toInt() * 1440 + endTime
-    return ConflictInterval(start, end)
+private fun prepareConflictEvent(index: Int, event: SyncEvent): TimedConflictEvent {
+    val start = conflictMinutes(event.time)
+    val end = conflictMinutes(event.endTime)
+    val explicit = event.endDate?.takeUnless { it.isBefore(event.date) }
+    val lastDate = when {
+        start == null || end == null -> event.date
+        explicit != null -> explicit
+        end <= start -> event.date.plusDays(1)
+        else -> event.date
+    }
+    return TimedConflictEvent(index, event, start, end, lastDate)
 }
 
 private fun conflictTitle(event: SyncEvent): String =
@@ -78,56 +89,65 @@ internal fun analyzeCalendarConflicts(
     date: LocalDate? = null,
 ): List<CalendarConflict> {
     val realMembers = members.filter { it.id != ALL_FAMILY_MEMBER_ID }
+    val memberContexts =
+        if (realMembers.isEmpty()) listOf(ALL_FAMILY_MEMBER_ID to "Hela familjen")
+        else realMembers.map { it.id to it.name }
+    val prepared = events.mapIndexedNotNull { index, event ->
+        if (isNonActivityConflictExempt(event)) null else prepareConflictEvent(index, event)
+    }
+
+    // Only multi-day activities need additional candidate dates. Iterate each
+    // date once and keep just the active events instead of rescanning history.
     val dates =
         if (date != null) listOf(date)
-        else events.asSequence()
-            .filterNot(::isNonActivityConflictExempt)
-            .flatMap { event ->
-                val lastDate = conflictEndDate(event)
-                generateSequence(event.date) { day ->
-                    if (day.isBefore(lastDate)) day.plusDays(1) else null
-                }.take(366)
+        else buildSet {
+            prepared.forEach { item ->
+                add(item.event.date)
+                var current = item.event.date
+                repeat(minOf(365L, ChronoUnit.DAYS.between(current, item.lastDate)).toInt()) {
+                    current = current.plusDays(1)
+                    add(current)
+                }
             }
-            .distinct()
-            .sorted()
-            .toList()
+        }.sorted()
 
     val conflicts = mutableListOf<CalendarConflict>()
     val seen = mutableSetOf<String>()
+    val starts = prepared.sortedBy { it.event.date }
+    val active = java.util.TreeMap<Int, TimedConflictEvent>()
+    val endings = java.util.PriorityQueue(compareBy<TimedConflictEvent> { it.lastDate })
+    val eventOrder =
+        compareBy<TimedConflictEvent> { it.event.time }.thenBy { it.event.title }
+    var cursor = 0
 
     dates.forEach { currentDate ->
-        val dayEvents =
-            events.filter { event ->
-                !isNonActivityConflictExempt(event) &&
-                    !event.date.isAfter(currentDate) &&
-                    !conflictEndDate(event).isBefore(currentDate)
+        while (cursor < starts.size && !starts[cursor].event.date.isAfter(currentDate)) {
+            val item = starts[cursor++]
+            if (!item.lastDate.isBefore(currentDate)) {
+                active[item.index] = item
+                endings.add(item)
             }
-        val memberContexts: List<Pair<String?, String>> =
-            if (realMembers.isEmpty()) {
-                listOf(ALL_FAMILY_MEMBER_ID to "Hela familjen")
-            } else {
-                realMembers.map { it.id to it.name }
-            }
+        }
+        while (endings.peek()?.lastDate?.isBefore(currentDate) == true) {
+            active.remove(endings.remove().index)
+        }
+        if (active.size < 2) return@forEach
 
         memberContexts.forEach { (memberId, memberName) ->
-            val relevant =
-                dayEvents
-                    .filter {
-                        it.memberId == memberId ||
-                                it.memberId == ALL_FAMILY_MEMBER_ID ||
-                                it.memberId == null
-                    }
-                    .distinctBy { it.id }
-                    .sortedWith(compareBy<SyncEvent> { it.time }.thenBy { it.title })
+            val relevant = active.values
+                .filter {
+                    it.event.memberId == memberId ||
+                        it.event.memberId == ALL_FAMILY_MEMBER_ID ||
+                        it.event.memberId == null
+                }
+                .distinctBy { it.event.id }
+                .sortedWith(eventOrder)
+                .mapNotNull { item -> item.intervalOn(currentDate)?.let { item.event to it } }
 
             for (firstIndex in 0 until relevant.lastIndex) {
-                val first = relevant[firstIndex]
-                val firstInterval = conflictInterval(first, currentDate) ?: continue
-
+                val (first, firstInterval) = relevant[firstIndex]
                 for (secondIndex in firstIndex + 1..relevant.lastIndex) {
-                    val second = relevant[secondIndex]
-                    val secondInterval = conflictInterval(second, currentDate) ?: continue
-                    if (first.id == second.id) continue
+                    val (second, secondInterval) = relevant[secondIndex]
 
                     val sameStart = firstInterval.start == secondInterval.start && first.date == currentDate
                     val overlaps =
