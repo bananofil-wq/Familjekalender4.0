@@ -18,6 +18,7 @@ internal object WidgetThemeColors {
     const val ORIGINAL = "ORIGINAL_WIDGET"
     const val SUNSET = "PREMIUM_SUNSET"
     const val SALVIA = "SALVIA_3D_WIDGET"
+    const val MIDNATT = "MIDNATT_WIDGET"
     // One-time upgrade: the user asked for Solnedgång, but the old APK
     // persisted ORIGINAL_WIDGET even after the new style was installed.
     private const val SUNSET_ACTIVATED = "widget_sunset_activated_20261114_v2"
@@ -28,7 +29,7 @@ internal object WidgetThemeColors {
         CLASSIC, WOOD, COPPER, TITANIUM, CARBON, HIPPIE, LIGHT, DARK,
         GLASS, FOREST, GOLD, PASTEL, GOTHAM, RETRO, SAGE, PAPER,
         NORDIC, PURE, FAMILY, CRYSTAL, NEON,
-        FOREST_WOOD,         OBSIDIAN,         CARBON_RED,         MIST_FOREST,         NORDIC_DUSK,
+        FOREST_WOOD,         OBSIDIAN,         CARBON_RED,         MIST_FOREST,         NORDIC_DUSK, MIDNATT,
     }
 
     data class Palette(
@@ -113,6 +114,13 @@ internal object WidgetThemeColors {
             0xFFFFFAF3.toInt(), 0xFFD4C4B6.toInt(), 0xFFE4AF6C.toInt(),
             0xFF2A1C13.toInt(), 0xFFFFF8E8.toInt(), 0xFFFFF8F2.toInt(),
             0xFFE7BC84.toInt(), 0xFF24201C.toInt()
+        ),
+        PremiumLook(
+            MIDNATT, "Midnatt", "Mörk grafit, dämpat lila och diskret djup", Skin.MIDNATT,
+            0xFF1F1E31.toInt(), 0xFF0D0E14.toInt(), 0xFF1E202D.toInt(), 0xFF242534.toInt(),
+            0xFFF3F1FB.toInt(), 0xFFBEC1D3.toInt(), 0xFFCBB7F2.toInt(),
+            0xFFCBB7F2.toInt(), 0xFFF3F1FB.toInt(), 0xFFF3F1FB.toInt(),
+            0xFF47375E.toInt(), 0xFF1D1F2D.toInt()
         )
     )
 
@@ -120,7 +128,7 @@ internal object WidgetThemeColors {
         premiumLooks.firstOrNull { it.id == choice }
 
     internal fun normalizedChoice(choice: String?): String =
-        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA } ?: SUNSET
+        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA || it == MIDNATT } ?: SUNSET
 
     /**
      * The Solnedgång rollout must migrate a previously installed Nuvarande
@@ -193,6 +201,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> R.drawable.widget_premium_carbon_red_background
         Skin.MIST_FOREST -> R.drawable.widget_premium_mist_forest_background
         Skin.NORDIC_DUSK -> R.drawable.widget_premium_nordic_dusk_background
+        Skin.MIDNATT -> R.drawable.widget_midnatt_shell
         Skin.CLASSIC -> null
             Skin.WOOD -> R.drawable.widget_wood_approved_background
             Skin.COPPER -> R.drawable.widget_skin_copper_background
@@ -222,6 +231,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> R.drawable.widget_photo_carbon_red_row
         Skin.MIST_FOREST -> R.drawable.widget_photo_mist_forest_row
         Skin.NORDIC_DUSK -> R.drawable.widget_photo_nordic_dusk_row
+        Skin.MIDNATT -> R.drawable.widget_midnatt_event
         Skin.CLASSIC -> null
             Skin.WOOD -> R.drawable.widget_wood_approved_row
             Skin.COPPER -> R.drawable.widget_skin_copper_row
@@ -251,6 +261,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> R.drawable.widget_photo_carbon_red_control
         Skin.MIST_FOREST -> R.drawable.widget_photo_mist_forest_control
         Skin.NORDIC_DUSK -> R.drawable.widget_photo_nordic_dusk_control
+        Skin.MIDNATT -> R.drawable.widget_midnatt_control
         Skin.CLASSIC -> R.drawable.widget_refresh_bg
         Skin.WOOD -> R.drawable.widget_wood_approved_control
         Skin.COPPER -> R.drawable.widget_skin_copper_control
@@ -281,6 +292,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_add
         Skin.MIST_FOREST -> R.drawable.widget_photo_mist_forest_add
         Skin.NORDIC_DUSK -> R.drawable.widget_photo_nordic_dusk_add
+        Skin.MIDNATT -> R.drawable.widget_midnatt_add
         else -> controlResource(skin)
     }
 
@@ -291,7 +303,7 @@ internal object WidgetThemeColors {
     )
 
     private fun tone(skin: Skin): BadgeTone? = when (skin) {
-        Skin.FOREST_WOOD, Skin.OBSIDIAN, Skin.CARBON_RED, Skin.MIST_FOREST, Skin.NORDIC_DUSK -> null
+        Skin.FOREST_WOOD, Skin.OBSIDIAN, Skin.CARBON_RED, Skin.MIST_FOREST, Skin.NORDIC_DUSK, Skin.MIDNATT -> null
         Skin.WOOD -> BadgeTone(0xFFD2A96F.toInt(), 0xFF29231F.toInt(), 0xFF2D2117.toInt(), 0xFFFFF8EF.toInt(), 0xFF342C29.toInt(), 0xFF70553D.toInt(), 0xFFFFFFFF.toInt())
         Skin.COPPER -> BadgeTone(0xFFBC7651.toInt(), 0xFF3E2721.toInt(), 0xFFFFF9F2.toInt(), 0xFFFFF2E4.toInt(), 0xFF382523.toInt(), 0xFF885037.toInt(), 0xFFFFF2E4.toInt())
         Skin.TITANIUM -> BadgeTone(0xFF576D7C.toInt(), 0xFFEFF2F4.toInt(), 0xFFFFFFFF.toInt(), 0xFF253544.toInt(), 0xFFE3E9EC.toInt(), 0xFFCBD4DC.toInt(), 0xFF253544.toInt())
@@ -320,6 +332,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> R.drawable.widget_premium_carbon_red_badge_day
         Skin.MIST_FOREST -> R.drawable.widget_premium_mist_forest_badge_day
         Skin.NORDIC_DUSK -> R.drawable.widget_premium_nordic_dusk_badge_day
+        Skin.MIDNATT -> R.drawable.widget_midnatt_badge_day
         Skin.WOOD -> R.drawable.widget_wood_approved_badge_day
         Skin.COPPER -> R.drawable.widget_skin_copper_badge_day
         Skin.TITANIUM -> R.drawable.widget_skin_titanium_badge_day
@@ -348,6 +361,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> R.drawable.widget_premium_carbon_red_badge_number
         Skin.MIST_FOREST -> R.drawable.widget_premium_mist_forest_badge_number
         Skin.NORDIC_DUSK -> R.drawable.widget_premium_nordic_dusk_badge_number
+        Skin.MIDNATT -> R.drawable.widget_midnatt_badge_number
         Skin.WOOD -> R.drawable.widget_wood_approved_badge_number
         Skin.COPPER -> R.drawable.widget_skin_copper_badge_number
         Skin.TITANIUM -> R.drawable.widget_skin_titanium_badge_number
@@ -376,6 +390,7 @@ internal object WidgetThemeColors {
         Skin.CARBON_RED -> 0xFF383A3D.toInt() to 0xFF3C4043.toInt()
         Skin.MIST_FOREST -> 0xFF5B717A.toInt() to 0xFF718D98.toInt()
         Skin.NORDIC_DUSK -> 0xFF455868.toInt() to 0xFF577285.toInt()
+        Skin.MIDNATT -> 0xFF1E202D.toInt() to 0xFF242534.toInt()
         Skin.WOOD -> 0xFF342C29.toInt() to 0xFF70553D.toInt()
         Skin.COPPER -> 0xFF393238.toInt() to 0xFF6B463A.toInt()
         Skin.TITANIUM -> 0xFFF1F6FA.toInt() to 0xFFB4D0E3.toInt()
@@ -472,6 +487,7 @@ internal object WidgetThemeColors {
             Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_reminder
             Skin.MIST_FOREST -> R.drawable.widget_photo_mist_forest_reminder
             Skin.NORDIC_DUSK -> R.drawable.widget_photo_nordic_dusk_reminder
+            Skin.MIDNATT -> R.drawable.widget_midnatt_event
             else -> R.drawable.widget_reminder_bg
         }
         val remRow = when (premium?.skin) {
@@ -480,6 +496,7 @@ internal object WidgetThemeColors {
             Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_reminder_row
             Skin.MIST_FOREST -> R.drawable.widget_clean_mist_forest_reminder_row
             Skin.NORDIC_DUSK -> R.drawable.widget_clean_nordic_dusk_reminder_row
+            Skin.MIDNATT -> R.drawable.widget_midnatt_reminder_line
             else -> R.drawable.widget_reminder_line_bg
         }
         val week = when (premium?.skin) {
@@ -488,6 +505,7 @@ internal object WidgetThemeColors {
             Skin.CARBON_RED -> R.drawable.widget_premium_carbon_red_week_badge
             Skin.MIST_FOREST -> R.drawable.widget_premium_mist_forest_week_badge
             Skin.NORDIC_DUSK -> R.drawable.widget_premium_nordic_dusk_week_badge
+            Skin.MIDNATT -> R.drawable.widget_midnatt_week
             else -> R.drawable.widget_reminder_week_badge
         }
         return PreviewMaterials(
@@ -577,8 +595,11 @@ internal object WidgetThemeColors {
         }
         // The reference artwork is the actual widget background, not a mock preview.
         // Existing live event rows, counters, scrolling and PendingIntents sit above it.
-        val materialResource = if (sunset) R.drawable.widget_sunset_vector
-            else WidgetReferenceImages.image(style.skin, "material")
+        val materialResource = when {
+            sunset -> R.drawable.widget_sunset_vector
+            style.skin == Skin.MIDNATT -> R.drawable.widget_midnatt_shell
+            else -> WidgetReferenceImages.image(style.skin, "material")
+        }
         if (materialResource != null) {
             // RemoteViews sends a resource ID, not a large bitmap over Binder.
             // This is important for launcher stability and older Android devices.
@@ -650,6 +671,7 @@ internal object WidgetThemeColors {
             Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_reminder
             Skin.MIST_FOREST -> R.drawable.widget_photo_mist_forest_reminder
             Skin.NORDIC_DUSK -> R.drawable.widget_photo_nordic_dusk_reminder
+            Skin.MIDNATT -> R.drawable.widget_midnatt_event
             else -> R.drawable.widget_reminder_bg
         }
         val reminderRow = when (premium?.skin) {
@@ -658,6 +680,7 @@ internal object WidgetThemeColors {
             Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_reminder_row
             Skin.MIST_FOREST -> R.drawable.widget_clean_mist_forest_reminder_row
             Skin.NORDIC_DUSK -> R.drawable.widget_clean_nordic_dusk_reminder_row
+            Skin.MIDNATT -> R.drawable.widget_midnatt_reminder_line
             else -> R.drawable.widget_reminder_line_bg
         }
         val weekBadge = when (premium?.skin) {
@@ -666,6 +689,7 @@ internal object WidgetThemeColors {
             Skin.CARBON_RED -> R.drawable.widget_premium_carbon_red_week_badge
             Skin.MIST_FOREST -> R.drawable.widget_premium_mist_forest_week_badge
             Skin.NORDIC_DUSK -> R.drawable.widget_premium_nordic_dusk_week_badge
+            Skin.MIDNATT -> R.drawable.widget_midnatt_week
             else -> R.drawable.widget_reminder_week_badge
         }
         views.setInt(R.id.widget_week_reminders, "setBackgroundResource", reminderBackground)
@@ -756,7 +780,10 @@ internal object WidgetThemeColors {
     fun applyHeader(context: Context, views: RemoteViews) {
         val style = colors(context)
         val sunset = savedChoice(context) == SUNSET
-        if (sunset) {
+        if (style.skin == Skin.MIDNATT) {
+            views.setInt(R.id.widget_list_header_root, "setBackgroundResource",
+                R.drawable.widget_midnatt_header)
+        } else if (sunset) {
             // A subtle left-to-right dark scrim keeps the actual date legible
             // against the bright, changing photo without blocking the forest.
             views.setInt(R.id.widget_list_header_root, "setBackgroundResource",
@@ -764,7 +791,8 @@ internal object WidgetThemeColors {
         }
         views.setTextColor(
             R.id.widget_list_header,
-            if (sunset) 0xFFFFF7EF.toInt()
+            if (style.skin == Skin.MIDNATT) style.text
+            else if (sunset) 0xFFFFF7EF.toInt()
             else if (style.skin == Skin.CLASSIC) 0xFFF2F5FC.toInt()
             else style.muted,
         )

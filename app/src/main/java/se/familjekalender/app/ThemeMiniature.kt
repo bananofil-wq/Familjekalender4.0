@@ -62,7 +62,8 @@ internal fun ThemeMiniature(
             WidgetThemeColors.Skin.CLASSIC, WidgetThemeColors.Skin.GLASS,
             WidgetThemeColors.Skin.FOREST_WOOD, WidgetThemeColors.Skin.OBSIDIAN,
             WidgetThemeColors.Skin.CARBON_RED, WidgetThemeColors.Skin.MIST_FOREST,
-            WidgetThemeColors.Skin.NORDIC_DUSK -> null
+            WidgetThemeColors.Skin.NORDIC_DUSK,
+            WidgetThemeColors.Skin.MIDNATT -> null
         }
     val baseTop = widgetSurfaces?.first
         ?: if (theme == null) Color(0xE82D2A35) else spec.backgroundTop
