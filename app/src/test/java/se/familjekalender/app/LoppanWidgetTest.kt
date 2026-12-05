@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LoppanWidgetTest {
-    @Test fun loopanIsAnIndependentThemeWithItsOwnMaterials() {
+    @Test fun loppanIsAnIndependentThemeWithItsOwnMaterials() {
         val theme = WidgetThemeColors.LOPPAN
         assertEquals(theme, WidgetThemeColors.normalizedChoice(theme))
         assertEquals("Loppan", WidgetThemeColors.premiumLook(theme)?.title)

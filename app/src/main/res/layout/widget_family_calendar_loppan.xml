@@ -332,18 +332,30 @@
             <TextView
                 android:id="@+id/widget_week_reminder_1"
                 style="@style/WidgetWeekReminderText"
+                android:gravity="start|center_vertical"
+                android:textAlignment="viewStart"
+                android:drawableStart="@drawable/widget_loppan_reminder_mark"
+                android:drawablePadding="9dp"
                 android:textSize="14sp"
                 android:minHeight="24dp"
                 android:visibility="gone" />
             <TextView
                 android:id="@+id/widget_week_reminder_2"
                 style="@style/WidgetWeekReminderText"
+                android:gravity="start|center_vertical"
+                android:textAlignment="viewStart"
+                android:drawableStart="@drawable/widget_loppan_reminder_mark"
+                android:drawablePadding="9dp"
                 android:textSize="14sp"
                 android:minHeight="24dp"
                 android:visibility="gone" />
             <TextView
                 android:id="@+id/widget_week_reminder_3"
                 style="@style/WidgetWeekReminderText"
+                android:gravity="start|center_vertical"
+                android:textAlignment="viewStart"
+                android:drawableStart="@drawable/widget_loppan_reminder_mark"
+                android:drawablePadding="9dp"
                 android:textSize="14sp"
                 android:minHeight="24dp"
                 android:visibility="gone" />
