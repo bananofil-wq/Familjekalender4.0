@@ -50,7 +50,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
     ) {
         super.onAppWidgetOptionsChanged(context, manager, appWidgetId, newOptions)
         if (WidgetThemeColors.savedChoice(context) == WidgetThemeColors.LOPPAN) {
-            manager.updateAppWidget(appWidgetId, baseViews(context, appWidgetId))
+            manager.updateAppWidget(appWidgetId, baseViews(context, appWidgetId, newOptions))
             manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_event_list)
         }
     }
@@ -245,7 +245,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             if (theme == WidgetThemeColors.SALVIA || WidgetThemeColors.premiumLook(theme) != null)
                 widgetPremiumShortcutLabel(label) else label
 
-        fun baseViews(context: Context, appWidgetId: Int): RemoteViews {
+        fun baseViews(context: Context, appWidgetId: Int, reportedOptions: android.os.Bundle? = null): RemoteViews {
             val theme = WidgetThemeColors.savedChoice(context)
             val salvia = theme == WidgetThemeColors.SALVIA
             val views = RemoteViews(context.packageName, layoutFor(theme))
@@ -346,8 +346,13 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_ai_insight, aiHint.orEmpty())
             views.setViewVisibility(R.id.widget_ai_insight, if (aiHint == null) View.GONE else View.VISIBLE)
             if (!salvia) WidgetThemeColors.apply(context, views)
+            views.setViewVisibility(
+                if (salvia) R.id.widget_salvia_quick_add_group else R.id.widget_quick_add,
+                if (WidgetFeatureSettings.enabled(context, WidgetFeatureSettings.QUICK_ADD))
+                    View.VISIBLE else View.GONE,
+            )
             if (theme == WidgetThemeColors.LOPPAN) {
-                val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+                val options = reportedOptions ?: AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
                 val landscape = context.resources.configuration.orientation ==
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val legacyHeight = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
@@ -356,54 +361,60 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 val legacyWidth = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
                     else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
                     .takeIf { it > 0 } ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
-                @Suppress("DEPRECATION")
-                val sizes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    options.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    @Suppress("DEPRECATION")
+                    val sizes = options.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
                         .orEmpty().filter {
                             it.width.isFinite() && it.height.isFinite() &&
                                 it.width in 1f..1600f && it.height in 1f..1600f
-                        }.map { LoppanSlotSize(kotlin.math.ceil(it.width).toInt(), kotlin.math.ceil(it.height).toInt()) }
-                } else emptyList()
-                val (width, height) = resolveLoppanSlot(legacyWidth, legacyHeight, landscape, sizes)
-                val portrait = if (loppanPortraitFits(height)) LoppanWidgetPhoto.load(context) else null
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    // The launcher gives us the grid bounds. Keep a short agenda short,
-                    // make the portrait wide like the chosen design, and end at the footer.
+                        }.distinct().take(16)
+                    val fallback = resolveLoppanSlot(legacyWidth, legacyHeight, landscape, emptyList())
+                    val hasRoomForPortrait = if (sizes.isEmpty()) loppanPortraitFits(fallback.heightDp) else
+                        sizes.any { loppanPortraitFits(kotlin.math.ceil(it.height).toInt()) }
+                    val portrait = if (hasRoomForPortrait) LoppanWidgetPhoto.load(context) else null
                     val visible = agenda?.let { preview ->
                         if (preview.remainingToday.isNotEmpty()) preview.remainingToday
                         else preview.tomorrow.take(3)
                     }.orEmpty()
-                    val dimensions = loppanWidgetDimensions(
-                        width, height, visible.size, loppanFooterRows, aiHint != null, portrait != null,
-                        visible.take(3).count { slot ->
-                            slot.time.contains('–') || slot.time.contains('-')
-                        },
-                    )
-                    // A fixed-size invisible sibling keeps FrameLayout at the reported
-                    // slot height even when the host remeasures it with AT_MOST.
-                    views.setViewLayoutHeight(R.id.widget_loppan_slot_height,
-                        height.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
-                    views.setViewLayoutHeight(R.id.widget_event_list,
-                        dimensions.agendaDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
-                    views.setViewLayoutHeight(R.id.widget_loppan_portrait_panel,
-                        dimensions.portraitDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
-                    views.setViewVisibility(R.id.widget_premium_art, View.GONE)
-                    views.setViewVisibility(
-                        R.id.widget_loppan_portrait_panel,
-                        if (portrait != null && dimensions.portraitDp > 0) View.VISIBLE else View.GONE,
-                    )
-                } else {
-                    views.setViewVisibility(
-                        R.id.widget_loppan_portrait_panel, if (portrait == null) View.GONE else View.VISIBLE,
-                    )
+                    val rangedRows = visible.take(3).count { slot ->
+                        slot.time.contains('–') || slot.time.contains('-')
+                    }
+                    fun bindSize(target: RemoteViews, width: Int, height: Int): RemoteViews {
+                        val dimensions = loppanWidgetDimensions(
+                            width, height, visible.size, loppanFooterRows, aiHint != null,
+                            portrait != null && loppanPortraitFits(height), rangedRows,
+                        )
+                        // Reserve the selected slot while keeping the card attached to its bottom.
+                        target.setViewLayoutHeight(R.id.widget_loppan_slot_height,
+                            height.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                        target.setViewLayoutHeight(R.id.widget_event_list,
+                            dimensions.agendaDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                        target.setViewLayoutHeight(R.id.widget_loppan_portrait_panel,
+                            dimensions.portraitDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                        target.setViewVisibility(R.id.widget_premium_art, View.GONE)
+                        val showPortrait = portrait != null && dimensions.portraitDp > 0
+                        target.setViewVisibility(R.id.widget_loppan_portrait_panel,
+                            if (showPortrait) View.VISIBLE else View.GONE)
+                        if (showPortrait) target.setImageViewBitmap(R.id.widget_loppan_portrait, portrait)
+                        return target
+                    }
+                    // Let the host select the view that fits its *current* widget size.
+                    // An orientation guess made by the provider can go stale during resize.
+                    if (sizes.isNotEmpty()) {
+                        val alternatives = sizes.associateWith {
+                            bindSize(RemoteViews(views), kotlin.math.ceil(it.width).toInt(),
+                                kotlin.math.ceil(it.height).toInt())
+                        }
+                        return RemoteViews(alternatives)
+                    }
+                    return bindSize(views, fallback.widthDp, fallback.heightDp)
                 }
+                val portrait = if (loppanPortraitFits(legacyHeight)) LoppanWidgetPhoto.load(context) else null
+                views.setViewVisibility(
+                    R.id.widget_loppan_portrait_panel, if (portrait == null) View.GONE else View.VISIBLE,
+                )
                 if (portrait != null) views.setImageViewBitmap(R.id.widget_loppan_portrait, portrait)
             }
-            views.setViewVisibility(
-                if (salvia) R.id.widget_salvia_quick_add_group else R.id.widget_quick_add,
-                if (WidgetFeatureSettings.enabled(context, WidgetFeatureSettings.QUICK_ADD))
-                    View.VISIBLE else View.GONE,
-            )
             return views
         }
 
