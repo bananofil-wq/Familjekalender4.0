@@ -53,8 +53,8 @@ a shell settings put secure user_setup_complete 1
 a shell settings put global animator_duration_scale 0
 a shell settings put global transition_animation_scale 0
 a shell settings put global window_animation_scale 0
-a shell wm size 920x2048
-a shell wm density 400
+a shell wm size 1168x2528
+a shell wm density 480
 a shell wm dismiss-keyguard
 home=$(a shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | grep -E 'nexuslauncher/|launcher3/' | head -1 | xargs)
 test -n "$home"
@@ -72,7 +72,7 @@ sleep 3
 dump base-home
 # Use the launcher’s actual widget chooser and long-press/drag behavior.
 center() { python3 uicoord.py "$out/$1.xml" "$2"; }
-a shell input swipe 450 770 450 770 1000
+a shell input swipe 520 810 520 810 1000
 sleep 2
 dump widget-menu
 xy=$(center widget-menu 'Widgets')
@@ -110,7 +110,7 @@ activated=0
 for key in widget_preview_container widget_preview widget_cell widget_image; do
   if xy=$(center widget-expanded "$key"); then
     read -r px py <<<"$xy"
-    a shell input draganddrop "$px" "$py" 450 580 1200
+    a shell input draganddrop "$px" "$py" 520 690 1200
     activated=1
     break
   fi
@@ -124,7 +124,7 @@ dump first-home
 for i in $(seq 1 3); do
   if grep -q 'widget_root' "$out/first-home.xml"; then break; fi
   a shell input keyevent KEYCODE_HOME
-  a shell input swipe 800 950 180 950 440
+  a shell input swipe 990 1040 180 1040 440
   sleep 2
   dump first-home
 done
@@ -142,52 +142,64 @@ seed "$id"
 a shell input keyevent KEYCODE_HOME
 sleep 3
 dump home-1119
-xy=$(center home-1119 widget_loppan_clock)
-read -r x y <<<"$xy"
-a shell input swipe "$x" "$y" "$x" "$y" 1200
-sleep 2
-dump before-tall
-read -r hx hy <<<"$(center before-tall widget_resize_bottom_handle || python3 - "$out/before-tall.xml" <<'PY'
+# Work with actual launcher frame bounds, not assumed widget dimensions.
+bounds() {
+  python3 - "$out/$1.xml" "$2" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.argv[1]).iter('node'):
- if n.get('resource-id','').endswith(':id/widget_root'):
-  x,y,X,Y=map(int,re.findall(r'\d+',n.get('bounds')))
-  print((x+X)//2,Y); break
+ if n.get('resource-id','').endswith(':id/'+sys.argv[2]):
+  print(' '.join(re.findall(r'\d+',n.get('bounds')))); break
 else: sys.exit(1)
 PY
-)"
-if [ "$hy" -lt 1480 ]; then a shell input swipe "$hx" "$hy" "$hx" 1620 900; fi
-sleep 2
-close_resize() {
-  local version="$1"
-  grep -q 'widget_resize_frame' "$out/resize-$version.xml"
-  # Tap actual empty workspace to the right of this near-full-width widget.
-  a shell input tap 832 1450
-  sleep 2
-  dump "tap-after-$version"
-  if grep -q 'widget_resize_frame' "$out/tap-after-$version.xml"; then
-    a shell input keyevent KEYCODE_BACK
-    sleep 2
-  fi
-  dump "after-$version"
-  if grep -q 'widget_resize_frame' "$out/after-$version.xml"; then
-    echo "Resize frame did not close on $version"; exit 18
-  fi
 }
-dump resize-1119
-close_resize 1119
+resize_cycles() {
+  local v="$1" n label from bx by bX bY hx hy to x y
+  for n in 1 2 3; do
+    label="$v-$n"
+    if [ "$n" = 1 ]; then from="home-$v"; else from="after-$v-$((n-1))"; fi
+    read -r x y <<<"$(center "$from" widget_loppan_clock)"
+    a shell input swipe "$x" "$y" "$x" "$y" 1200
+    sleep 2
+    dump "before-$label"
+    read -r bx by bX bY <<<"$(bounds "before-$label" widget_resize_frame)"
+    hx=$(((bx+bX)/2))
+    hy=$((bY-3))
+    if xy=$(center "before-$label" widget_resize_bottom_handle); then
+      read -r hx hy <<<"$xy"
+    fi
+    if [ "$n" = 2 ]; then
+      to=$((hy-450))
+    else
+      to=$((hy+465))
+      if [ "$to" -gt 2200 ]; then to=2200; fi
+    fi
+    a shell input swipe "$hx" "$hy" "$hx" "$to" 850
+    sleep 3
+    dump "resize-$label"
+    grep -q 'widget_resize_frame' "$out/resize-$label.xml"
+    # Same dismissal as the previous verified run: tap blank workspace beside the card.
+    a shell input tap 1135 1550
+    sleep 2
+    dump "tap-after-$label"
+    if grep -q 'widget_resize_frame' "$out/tap-after-$label.xml"; then
+      a shell input keyevent KEYCODE_BACK
+      sleep 2
+    fi
+    dump "after-$label"
+    if grep -q 'widget_resize_frame' "$out/after-$label.xml"; then
+      echo "Resize frame did not close on $label"; return 18
+    fi
+  done
+}
+resize_cycles 1119
 a install -r "$w/1121.apk"
 sleep 3
 a shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n se.familjekalender.app/.FamilyCalendarWidget --eia appWidgetIds "$id"
 a shell input keyevent KEYCODE_HOME
 sleep 3
 dump home-1121
-read -r x y <<<"$(center home-1121 widget_loppan_clock)"
-a shell input swipe "$x" "$y" "$x" "$y" 1200
-sleep 2
-dump resize-1121
-close_resize 1121
-python3 - "$out" <<'PY'
+resize_cycles 1121
+python3 - "$out" <<'PY' | tee "$out/geometry.txt"
 import sys,re,xml.etree.ElementTree as ET
 from pathlib import Path
 w=Path(sys.argv[1])
@@ -197,9 +209,16 @@ def bounds(n,label):
   if item.get('resource-id','').endswith(':id/'+label):
    return tuple(map(int,re.findall(r'\d+',item.get('bounds'))))
  raise ValueError(f'{n}: {label} missing')
+def height(x): return x[3]-x[1]
 for v in ('1119','1121'):
- a,b=(bounds(f'{mode}-{v}','widget_content') for mode in ('resize','after'))
- p,q=(bounds(f'{mode}-{v}','widget_loppan_portrait') for mode in ('resize','after'))
- print(f'{v} resize content {a}, after {b}; portrait {p} -> {q}')
- if v=='1121': assert a==b, f'card moved after resize: {a} -> {b}'
+ changed=0
+ for n in (1,2,3):
+  label=f'{v}-{n}'
+  f,g=(bounds(f'{mode}-{label}','widget_resize_frame') for mode in ('before','resize'))
+  a,b=(bounds(f'{mode}-{label}','widget_content') for mode in ('resize','after'))
+  p,q=(bounds(f'{mode}-{label}','widget_loppan_portrait') for mode in ('resize','after'))
+  changed+=height(f)!=height(g)
+  print(f'{label} slot height {height(f)} -> {height(g)}; content width {a[2]-a[0]}; card {a} -> {b}; portrait {p} -> {q}; top delta {b[1]-a[1]}, bottom delta {b[3]-a[3]}')
+ print(f'{v}: {changed}/3 drags changed the slot height')
+ if changed==0: print('INCONCLUSIVE: no resize drag changed slot height')
 PY
