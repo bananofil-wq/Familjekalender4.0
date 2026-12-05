@@ -164,6 +164,24 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
                 Text(if (activeChoice == WidgetThemeColors.MIDNATT) "Vald: Midnatt" else "Välj Midnatt")
             }
         }
+        Column {
+            Text("Kolfiber Satin Plus", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Tydlig kolfiberväv, grafit och synlig respons vid tryck.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            WidgetMaterialPreview(
+                choice = WidgetThemeColors.SATIN,
+                modifier = Modifier.fillMaxWidth().height(220.dp),
+            )
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { chooseWidget(WidgetThemeColors.SATIN) },
+            ) {
+                Text(if (activeChoice == WidgetThemeColors.SATIN) "Vald: Kolfiber Satin Plus" else "Välj Kolfiber Satin Plus")
+            }
+        }
         refreshStatus?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -219,5 +237,6 @@ private fun widgetChoiceLabel(choice: String): String = when (choice) {
     WidgetThemeColors.SUNSET -> "Solnedgång"
     WidgetThemeColors.SALVIA -> "Salvia 3D"
     WidgetThemeColors.MIDNATT -> "Midnatt"
+    WidgetThemeColors.SATIN -> "Kolfiber Satin Plus"
     else -> "Nuvarande"
 }
