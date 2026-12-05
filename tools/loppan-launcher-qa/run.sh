@@ -53,8 +53,8 @@ a shell settings put secure user_setup_complete 1
 a shell settings put global animator_duration_scale 0
 a shell settings put global transition_animation_scale 0
 a shell settings put global window_animation_scale 0
-a shell wm size 1168x2528
-a shell wm density 360
+a shell wm size 920x1920
+a shell wm density 320
 a shell wm dismiss-keyguard
 home=$(a shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | grep -E 'nexuslauncher/|launcher3/' | head -1 | xargs)
 test -n "$home"
@@ -72,7 +72,7 @@ sleep 3
 dump base-home
 # Use the launcher’s actual widget chooser and long-press/drag behavior.
 center() { python3 uicoord.py "$out/$1.xml" "$2"; }
-a shell input swipe 520 810 520 810 1000
+a shell input swipe 450 770 450 770 1000
 sleep 2
 dump widget-menu
 xy=$(center widget-menu 'Widgets')
@@ -110,7 +110,7 @@ activated=0
 for key in widget_preview_container widget_preview widget_cell widget_image; do
   if xy=$(center widget-expanded "$key"); then
     read -r px py <<<"$xy"
-    a shell input draganddrop "$px" "$py" 520 690 1200
+    a shell input draganddrop "$px" "$py" 450 580 1200
     activated=1
     break
   fi
@@ -124,7 +124,7 @@ dump first-home
 for i in $(seq 1 3); do
   if grep -q 'widget_root' "$out/first-home.xml"; then break; fi
   a shell input keyevent KEYCODE_HOME
-  a shell input swipe 990 1040 180 1040 440
+  a shell input swipe 800 950 180 950 440
   sleep 2
   dump first-home
 done
@@ -178,7 +178,7 @@ resize_cycles() {
     dump "resize-$label"
     grep -q 'widget_resize_frame' "$out/resize-$label.xml"
     # Same dismissal as the previous verified run: tap blank workspace beside the card.
-    a shell input tap 1135 1550
+    a shell input tap 890 1510
     sleep 2
     dump "tap-after-$label"
     if grep -q 'widget_resize_frame' "$out/tap-after-$label.xml"; then
@@ -191,6 +191,46 @@ resize_cycles() {
     fi
   done
 }
+prepare_full() {
+  local v="$1" x y x1 y1
+  read -r x y <<<"$(center "home-$v" widget_loppan_clock)"
+  a shell input swipe "$x" "$y" "$x" "$y" 1200
+  sleep 2
+  dump "initial-frame-$v"
+  if xy=$(center "initial-frame-$v" widget_resize_right_handle); then
+    read -r x1 y1 <<<"$xy"
+    if [ "$x1" -lt 835 ]; then a shell input swipe "$x1" "$y1" 890 "$y1" 900; fi
+  fi
+  sleep 2
+  dump "wide-frame-$v"
+  if xy=$(center "wide-frame-$v" widget_resize_top_handle); then
+    read -r x1 y1 <<<"$xy"
+    if [ "$y1" -gt 150 ]; then a shell input swipe "$x1" "$y1" "$x1" 126 900; fi
+  fi
+  sleep 2
+  dump "top-frame-$v"
+  if xy=$(center "top-frame-$v" widget_resize_bottom_handle); then
+    read -r x1 y1 <<<"$xy"
+    if [ "$y1" -lt 1400 ]; then a shell input swipe "$x1" "$y1" "$x1" 1470 900; fi
+  fi
+  sleep 3
+  dump "full-resize-$v"
+  grep -q 'widget_resize_frame' "$out/full-resize-$v.xml"
+  a shell input tap 890 1510
+  sleep 2
+  dump "full-tap-after-$v"
+  if grep -q 'widget_resize_frame' "$out/full-tap-after-$v.xml"; then
+    a shell input keyevent KEYCODE_BACK
+    sleep 2
+  fi
+  dump "full-after-$v"
+  if grep -q 'widget_resize_frame' "$out/full-after-$v.xml"; then
+    echo "Resize frame did not close on full $v"; return 18
+  fi
+  cp "$out/full-after-$v.xml" "$out/home-$v.xml"
+}
+
+prepare_full 1119
 resize_cycles 1119
 a install -r "$w/1121.apk"
 sleep 3
@@ -198,6 +238,7 @@ a shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n se.familjek
 a shell input keyevent KEYCODE_HOME
 sleep 3
 dump home-1121
+prepare_full 1121
 resize_cycles 1121
 python3 - "$out" <<'PY' | tee "$out/geometry.txt"
 import sys,re,xml.etree.ElementTree as ET
@@ -212,6 +253,10 @@ def bounds(n,label,optional=False):
  raise ValueError(f'{n}: {label} missing')
 def height(x): return x[3]-x[1]
 for v in ('1119','1121'):
+ f=bounds(f'full-resize-{v}','widget_resize_frame')
+ a,b=(bounds(f'full-{mode}-{v}','widget_content') for mode in ('resize','after'))
+ p,q=(bounds(f'full-{mode}-{v}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
+ print(f'{v} full frame {f}; card {a} -> {b}; portrait {p} -> {q}')
  changed=0
  photos=0
  for n in (1,2,3):
