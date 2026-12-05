@@ -79,10 +79,42 @@ source dump.sh
 seed -
 a shell input keyevent KEYCODE_HOME
 sleep 3
+
+empty_test_workspace() {
+  test "$(a shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+  local pkg=com.google.android.apps.nexuslauncher dir db localdb suffix
+  dir="$w/before-picker"
+  mkdir -p "$dir"
+  a shell am force-stop "$pkg"
+  mapfile -t all_dbs < <(a shell "find /data/user/0/$pkg/databases -maxdepth 1 -name '*.db'" | tr -d '\r')
+  for db in "${all_dbs[@]}"; do
+    localdb="$dir/${db##*/}"
+    a pull "$db" "$localdb" >/dev/null
+    for suffix in wal shm; do
+      if a shell "test -e '$db-$suffix'"; then a pull "$db-$suffix" "$localdb-$suffix" >/dev/null; fi
+    done
+    if python3 - "$localdb" <<'PY'
+import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+ if not db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='favorites'").fetchone()[0]:
+  sys.exit(1)
+ db.execute('DELETE FROM favorites WHERE container=-100')
+ db.commit()
+ db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+PY
+    then
+      a push "$localdb" /data/local/tmp/loppan-qa-empty.db >/dev/null
+      a shell "cat /data/local/tmp/loppan-qa-empty.db > '$db'; rm -f '$db-wal' '$db-shm'; restorecon '$db'"
+    fi
+  done
+  a shell am start -W -n "$home" -a android.intent.action.MAIN -c android.intent.category.HOME
+  sleep 3
+}
+empty_test_workspace
 dump base-home
 # Use the launcher’s actual widget chooser and long-press/drag behavior.
 center() { python3 uicoord.py "$out/$1.xml" "$2"; }
-a shell input swipe 450 770 450 770 1000
+a shell input swipe 450 1150 450 1150 1000
 sleep 2
 dump widget-menu
 xy=$(center widget-menu 'Widgets')
