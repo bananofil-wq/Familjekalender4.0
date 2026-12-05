@@ -26,12 +26,6 @@ for y in range(h):
   px.extend((237,204,158) if (x-410)**2+(y-104)**2<45**2 else (40+x//12,51+x//20,34+x//25))
 open(sys.argv[1],'wb').write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(px))+chunk(b'IEND',b''))
 PY
-javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-36/android.jar" -d "$w/classes" TestPin.java
-"$b/d8" --min-api 26 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output "$w/dex" "$w/classes/test/loppan/launcher/TestPin.class"
-"$b/aapt2" link --manifest AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-36/android.jar" -o "$w/unsigned.apk"
-(cd "$w/dex"; zip -q "$w/unsigned.apk" classes.dex)
-keytool -genkeypair -noprompt -keystore "$w/test-only.jks" -storepass testonly -keypass testonly -alias testhost -dname CN=WidgetTestHost -keyalg RSA -keysize 2048 -validity 100 >/dev/null
-"$b/apksigner" sign --ks "$w/test-only.jks" --ks-key-alias testhost --ks-pass pass:testonly --out "$w/pin.apk" "$w/unsigned.apk"
 echo "Starting Android 16 emulator"
 "$ANDROID_HOME/emulator/emulator" -accel-check
 "$adb_bin" start-server
@@ -67,39 +61,69 @@ test -n "$home"
 echo "Launcher $home" | tee "$out/launcher.txt"
 a shell cmd package set-home-activity "$home" || true
 a install -r "$w/1119.apk"
-a install -r "$w/pin.apk"
 a root
 timeout 30 "$adb_bin" -s "$serial" wait-for-device
 test "$(a shell id -u | tr -d '\r')" = 0
 source seed.sh
 source dump.sh
 seed -
-a shell am start -W -n test.loppan.launcher/.TestPin
-sleep 5
-dump pin
-coord() { python3 uicoord.py "$out/$1.xml" "$2" "${3:-}" ; }
+a shell input keyevent KEYCODE_HOME
+sleep 3
+dump base-home
+# Use the launcher’s actual widget chooser and long-press/drag behavior.
 center() { python3 uicoord.py "$out/$1.xml" "$2"; }
-activated=0
-for key in 'add_automatically' 'add_button' 'Add widget' 'Add automatically'; do
-  if xy=$(center pin "$key"); then a shell input tap $xy; activated=1; break; fi
-done
-if [ "$activated" != 1 ]; then
-  xy=$(python3 - "$out/pin.xml" <<'PY'
+a shell input swipe 450 770 450 770 1000
+sleep 2
+dump widget-menu
+xy=$(center widget-menu 'Widgets')
+a shell input tap $xy
+sleep 3
+dump widget-list
+if xy=$(center widget-list 'Search widgets'); then
+  a shell input tap $xy
+  a shell input text Familjekalender
+  sleep 2
+  dump widget-search
+  list=widget-search
+else
+  list=widget-list
+  for i in $(seq 1 4); do
+    if xy=$(center "$list" Familjekalender); then break; fi
+    a shell input swipe 450 1400 450 770 550
+    sleep 2
+    dump widget-list
+  done
+fi
+xy=$(python3 - "$out/$list.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.argv[1]).iter('node'):
- if n.get('text','').strip().lower() in {'add','add to home screen'} and n.get('clickable')=='true':
+ if n.get('class') != 'android.widget.EditText' and n.get('text','').strip().lower()=='familjekalender':
   x,y,X,Y=map(int,re.findall(r'\d+',n.get('bounds')))
-  print((x+X)//2,(y+Y)//2); break
+  if X>x and Y>y: print((x+X)//2,(y+Y)//2); break
 else: sys.exit(1)
 PY
-  )
-  a shell input tap $xy
+)
+a shell input tap $xy
+sleep 2
+dump widget-expanded
+activated=0
+for key in widget_preview_container widget_preview widget_cell widget_image; do
+  if xy=$(center widget-expanded "$key"); then
+    read -r px py <<<"$xy"
+    a shell input draganddrop "$px" "$py" 450 580 1200
+    activated=1
+    break
+  fi
+done
+if [ "$activated" != 1 ]; then
+  echo "Launcher widget preview was not found"
+  exit 16
 fi
 sleep 3
-a shell input keyevent KEYCODE_HOME
 dump first-home
 for i in $(seq 1 3); do
   if grep -q 'widget_root' "$out/first-home.xml"; then break; fi
+  a shell input keyevent KEYCODE_HOME
   a shell input swipe 800 950 180 950 440
   sleep 2
   dump first-home
