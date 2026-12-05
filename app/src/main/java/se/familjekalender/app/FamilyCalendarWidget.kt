@@ -384,11 +384,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                             width, height, visible.size, loppanFooterRows, aiHint != null,
                             portrait != null && loppanPortraitFits(height), rangedRows,
                         )
-                        // Reserve the selected slot while keeping the card attached to its bottom.
-                        target.setViewLayoutHeight(R.id.widget_loppan_slot_height,
-                            height.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
-                        target.setViewLayoutHeight(R.id.widget_event_list,
-                            dimensions.agendaDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                        // Fill the same launcher bounds as Nuvarande. The agenda takes
+                        // leftover space; only the photo needs a capped height.
+                        target.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_loppan_shell)
                         target.setViewLayoutHeight(R.id.widget_loppan_portrait_panel,
                             dimensions.portraitDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
                         target.setViewVisibility(R.id.widget_premium_art, View.GONE)
