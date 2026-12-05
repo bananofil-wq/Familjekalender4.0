@@ -350,13 +350,22 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
                 val landscape = context.resources.configuration.orientation ==
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                val legacyHeight = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
                     else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
                     .takeIf { it > 0 } ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                val portrait = if (loppanPortraitFits(height)) LoppanWidgetPhoto.load(context) else null
-                val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                val legacyWidth = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
                     else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
                     .takeIf { it > 0 } ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+                @Suppress("DEPRECATION")
+                val sizes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    options.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                        .orEmpty().filter {
+                            it.width.isFinite() && it.height.isFinite() &&
+                                it.width in 1f..1600f && it.height in 1f..1600f
+                        }.map { LoppanSlotSize(kotlin.math.ceil(it.width).toInt(), kotlin.math.ceil(it.height).toInt()) }
+                } else emptyList()
+                val (width, height) = resolveLoppanSlot(legacyWidth, legacyHeight, landscape, sizes)
+                val portrait = if (loppanPortraitFits(height)) LoppanWidgetPhoto.load(context) else null
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     // The launcher gives us the grid bounds. Keep a short agenda short,
                     // make the portrait wide like the chosen design, and end at the footer.
@@ -370,6 +379,10 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                             slot.time.contains('–') || slot.time.contains('-')
                         },
                     )
+                    // A fixed-size invisible sibling keeps FrameLayout at the reported
+                    // slot height even when the host remeasures it with AT_MOST.
+                    views.setViewLayoutHeight(R.id.widget_loppan_slot_height,
+                        height.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
                     views.setViewLayoutHeight(R.id.widget_event_list,
                         dimensions.agendaDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
                     views.setViewLayoutHeight(R.id.widget_loppan_portrait_panel,

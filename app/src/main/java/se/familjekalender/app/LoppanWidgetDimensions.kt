@@ -27,3 +27,23 @@ internal fun loppanWidgetDimensions(
     val agenda = naturalAgenda.coerceAtMost((room - portrait - if (portrait == 0) 0 else 8).coerceAtLeast(36))
     return LoppanWidgetDimensions(agenda, portrait)
 }
+
+internal data class LoppanSlotSize(val widthDp: Int, val heightDp: Int)
+
+/** Use an actual reported Android 12+ size, not a combination of different orientations. */
+internal fun resolveLoppanSlot(
+    legacyWidth: Int,
+    legacyHeight: Int,
+    landscape: Boolean,
+    reported: List<LoppanSlotSize>,
+): LoppanSlotSize {
+    val valid = reported.filter { it.widthDp in 1..1600 && it.heightDp in 1..1600 }
+    val width = legacyWidth.takeIf { it in 1..1600 } ?: 0
+    val height = legacyHeight.takeIf { it in 1..1600 } ?: 0
+    return valid.minWithOrNull(compareBy<LoppanSlotSize> {
+        (if (width > 0) kotlin.math.abs(it.widthDp - width) else 0) +
+            (if (height > 0) kotlin.math.abs(it.heightDp - height) else 0)
+    }.thenBy {
+        if (landscape) it.heightDp else -it.heightDp
+    }) ?: LoppanSlotSize(width, height)
+}
