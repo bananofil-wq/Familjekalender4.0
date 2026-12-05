@@ -79,16 +79,16 @@ xy=$(center widget-menu 'Widgets')
 a shell input tap $xy
 sleep 3
 dump widget-list
-if xy=$(center widget-list 'Search widgets'); then
+list=widget-list
+if xy=$(center widget-list 'widgets_search_bar_edit_text'); then
   a shell input tap $xy
   a shell input text Familjekalender
   sleep 2
   dump widget-search
   list=widget-search
 else
-  list=widget-list
   for i in $(seq 1 4); do
-    if xy=$(center "$list" Familjekalender); then break; fi
+    if grep -qi 'text="Familjekalendern"' "$out/$list.xml"; then break; fi
     a shell input swipe 450 1400 450 770 550
     sleep 2
     dump widget-list
@@ -97,7 +97,7 @@ fi
 xy=$(python3 - "$out/$list.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.argv[1]).iter('node'):
- if n.get('class') != 'android.widget.EditText' and n.get('text','').strip().lower()=='familjekalender':
+ if n.get('class') != 'android.widget.EditText' and n.get('text','').strip().lower() in {'familjekalender','familjekalendern'}:
   x,y,X,Y=map(int,re.findall(r'\d+',n.get('bounds')))
   if X>x and Y>y: print((x+X)//2,(y+Y)//2); break
 else: sys.exit(1)
