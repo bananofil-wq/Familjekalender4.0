@@ -163,7 +163,6 @@ private class WidgetSampleView(context: Context) : View(context) {
         )
         reminders.forEachIndexed { i, value ->
             val top = (if (premium) 360 else 353) + i*(if (premium) 43 else 45)
-            bg(artwork.reminderRow, 19, top, 341, top+(if (premium) 37 else 39))
             label(value, 39f, top+25f, 15f, palette.text)
         }
         canvas.restore()

@@ -427,7 +427,6 @@ internal object WidgetThemeColors {
         val refresh: Int,
         val row: Int,
         val reminder: Int,
-        val reminderRow: Int,
         val weekBadge: Int,
     )
 
@@ -462,7 +461,6 @@ internal object WidgetThemeColors {
             refresh = R.drawable.widget_satin_add,
             row = R.drawable.widget_satin_event,
             reminder = R.drawable.widget_satin_footer,
-            reminderRow = R.drawable.widget_satin_reminder,
             weekBadge = R.drawable.widget_satin_week,
         )
         if (choice == SALVIA) return PreviewMaterials(
@@ -474,7 +472,6 @@ internal object WidgetThemeColors {
             refresh = R.drawable.widget_salvia_add,
             row = R.drawable.widget_salvia_event_peach,
             reminder = R.drawable.widget_salvia_reminders,
-            reminderRow = R.drawable.widget_salvia_reminder_line,
             weekBadge = android.R.color.transparent,
         )
         if (choice == SUNSET) {
@@ -487,7 +484,6 @@ internal object WidgetThemeColors {
                 refresh = R.drawable.widget_sunset_add_clean,
                 row = R.drawable.widget_sunset_event_clean,
                 reminder = R.drawable.widget_sunset_reminder_panel,
-                reminderRow = R.drawable.widget_sunset_reminder_clean,
                 weekBadge = R.drawable.widget_sunset_week_badge,
             )
         }
@@ -506,15 +502,6 @@ internal object WidgetThemeColors {
             Skin.NORDIC_DUSK -> R.drawable.widget_photo_nordic_dusk_reminder
             Skin.MIDNATT -> R.drawable.widget_midnatt_event
             else -> R.drawable.widget_reminder_bg
-        }
-        val remRow = when (premium?.skin) {
-            Skin.FOREST_WOOD -> R.drawable.widget_clean_forest_wood_reminder_row
-            Skin.OBSIDIAN -> R.drawable.widget_clean_obsidian_reminder_row
-            Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_reminder_row
-            Skin.MIST_FOREST -> R.drawable.widget_clean_mist_forest_reminder_row
-            Skin.NORDIC_DUSK -> R.drawable.widget_clean_nordic_dusk_reminder_row
-            Skin.MIDNATT -> R.drawable.widget_midnatt_reminder_line
-            else -> R.drawable.widget_reminder_line_bg
         }
         val week = when (premium?.skin) {
             Skin.FOREST_WOOD -> R.drawable.widget_premium_forest_wood_week_badge
@@ -538,7 +525,6 @@ internal object WidgetThemeColors {
                 R.drawable.widget_carbon_red_flat_event
                 else style.row ?: R.drawable.widget_event_row_bg,
             reminder = rem,
-            reminderRow = remRow,
             weekBadge = week,
         )
     }
@@ -698,15 +684,6 @@ internal object WidgetThemeColors {
             Skin.MIDNATT -> R.drawable.widget_midnatt_event
             else -> R.drawable.widget_reminder_bg
         }
-        val reminderRow = when (premium?.skin) {
-            Skin.FOREST_WOOD -> R.drawable.widget_clean_forest_wood_reminder_row
-            Skin.OBSIDIAN -> R.drawable.widget_clean_obsidian_reminder_row
-            Skin.CARBON_RED -> R.drawable.widget_carbon_red_flat_reminder_row
-            Skin.MIST_FOREST -> R.drawable.widget_clean_mist_forest_reminder_row
-            Skin.NORDIC_DUSK -> R.drawable.widget_clean_nordic_dusk_reminder_row
-            Skin.MIDNATT -> R.drawable.widget_midnatt_reminder_line
-            else -> R.drawable.widget_reminder_line_bg
-        }
         val weekBadge = when (premium?.skin) {
             Skin.FOREST_WOOD -> R.drawable.widget_premium_forest_wood_week_badge
             Skin.OBSIDIAN -> R.drawable.widget_premium_obsidian_week_badge
@@ -735,9 +712,9 @@ internal object WidgetThemeColors {
             R.id.widget_week_reminder_1, R.id.widget_week_reminder_2,
             R.id.widget_week_reminder_3,
         ).forEach { id ->
-            views.setInt(id, "setBackgroundResource", reminderRow)
-            // The clean reminder pills have an inset accent marker on the
-            // left. Move live text past that marker only for premium skins.
+            views.setInt(id, "setBackgroundResource", R.drawable.widget_reminder_flat_row)
+            // Preserve the established alignment and touch bounds. Only
+            // the individual row surface has been removed.
             if (premium != null) {
                 val d = context.resources.displayMetrics.density
                 views.setViewPadding(id,
@@ -754,13 +731,6 @@ internal object WidgetThemeColors {
             views.setInt(R.id.widget_shopping, "setBackgroundResource", R.drawable.widget_satin_control)
             views.setInt(R.id.widget_week_reminders, "setBackgroundResource", R.drawable.widget_satin_footer)
             views.setInt(R.id.widget_week_reminders_week, "setBackgroundResource", R.drawable.widget_satin_week)
-            intArrayOf(
-                R.id.widget_birthday_1, R.id.widget_birthday_2,
-                R.id.widget_private_reminder_1, R.id.widget_private_reminder_2, R.id.widget_private_reminder_more,
-                R.id.widget_persistent_reminder_1, R.id.widget_persistent_reminder_2, R.id.widget_persistent_reminder_more,
-                R.id.widget_week_reminder_empty, R.id.widget_week_reminder_1, R.id.widget_week_reminder_2,
-                R.id.widget_week_reminder_3,
-            ).forEach { views.setInt(it, "setBackgroundResource", R.drawable.widget_satin_reminder) }
         } else {
             // RemoteViews reapplies same-layout actions in place on some launchers.
             views.setInt(R.id.widget_date, "setBackgroundResource", android.R.color.transparent)
@@ -777,20 +747,6 @@ internal object WidgetThemeColors {
             views.setInt(R.id.widget_shopping, "setBackgroundResource", R.drawable.widget_sunset_control_clean)
             views.setInt(R.id.widget_week_reminders, "setBackgroundResource", R.drawable.widget_sunset_reminder_panel)
             views.setInt(R.id.widget_week_reminders_week, "setBackgroundResource", R.drawable.widget_sunset_week_badge)
-            intArrayOf(
-                R.id.widget_birthday_1, R.id.widget_birthday_2,
-                R.id.widget_private_reminder_1, R.id.widget_private_reminder_2,
-                R.id.widget_private_reminder_more,
-                R.id.widget_persistent_reminder_1, R.id.widget_persistent_reminder_2,
-                R.id.widget_persistent_reminder_more,
-                R.id.widget_week_reminder_empty,
-                R.id.widget_week_reminder_1, R.id.widget_week_reminder_2,
-                R.id.widget_week_reminder_3,
-            ).forEach { id ->
-                views.setInt(id, "setBackgroundResource", R.drawable.widget_sunset_reminder_clean)
-                // Keep alignment in the layout. TextView.setGravity is not a
-                // supported RemoteViews action on Android 9 and breaks inflation.
-            }
             // The week number must stay inside the oval on both compact and
             // expanded launchers. The XML width is fixed; do not inflate it
             // through the large padding used by the earlier version.
