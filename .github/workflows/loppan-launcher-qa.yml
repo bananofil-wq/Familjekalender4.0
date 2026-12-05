@@ -3,8 +3,11 @@ on:
   push:
     branches:
       - qa/loppan-launcher
+    paths:
+      - tools/loppan-launcher-qa/**
 permissions:
   contents: read
+  actions: read
 jobs:
   launcher:
     runs-on: ubuntu-latest
@@ -42,6 +45,8 @@ jobs:
           fi
           "$sdk_root/emulator/emulator" -list-avds | grep -Fx loppan-qa
       - name: Test both signed versions on the launcher
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tools/loppan-launcher-qa/run.sh
       - name: Preserve synthetic QA evidence
         if: always()
