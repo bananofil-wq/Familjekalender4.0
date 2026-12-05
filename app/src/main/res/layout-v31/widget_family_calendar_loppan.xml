@@ -3,16 +3,8 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/transparent">
+    android:background="@drawable/widget_loppan_shell">
 
-    <!-- Keep the app-widget slot's measured height when the launcher wraps the root.
-         It is not content or a tap surface; the card still anchors to the bottom. -->
-    <FrameLayout
-        android:id="@+id/widget_loppan_slot_height"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:importantForAccessibility="no"
-        android:visibility="invisible" />
 
     <!-- Native controls and the device-only imported portrait. -->
     <ImageView
@@ -31,9 +23,7 @@
     <LinearLayout
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="@drawable/widget_loppan_shell"
+        android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingLeft="12dp"
         android:paddingTop="12dp"
@@ -239,7 +229,8 @@
         <ListView
             android:id="@+id/widget_event_list"
             android:layout_width="match_parent"
-            android:layout_height="75dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:layout_marginTop="8dp"
             android:divider="@android:color/transparent"
             android:dividerHeight="0dp"
