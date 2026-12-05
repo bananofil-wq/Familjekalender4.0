@@ -32,16 +32,25 @@ javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-36/android.jar" -
 (cd "$w/dex"; zip -q "$w/unsigned.apk" classes.dex)
 keytool -genkeypair -noprompt -keystore "$w/test-only.jks" -storepass testonly -keypass testonly -alias testhost -dname CN=WidgetTestHost -keyalg RSA -keysize 2048 -validity 100 >/dev/null
 "$b/apksigner" sign --ks "$w/test-only.jks" --ks-key-alias testhost --ks-pass pass:testonly --out "$w/pin.apk" "$w/unsigned.apk"
+echo "Starting Android 16 emulator"
+"$ANDROID_HOME/emulator/emulator" -accel-check
 "$adb_bin" start-server
-"$ANDROID_HOME/emulator/emulator" -avd loppan-qa -port 5564 -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 -accel on > "$out/emulator.log" 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd loppan-qa -port 5564 -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 -accel on -skip-adb-auth > "$out/emulator.log" 2>&1 &
 emu=$!
-trap 'a logcat -d > "$out/android.log" 2>/dev/null || true; kill "$emu" 2>/dev/null || true' EXIT
-a wait-for-device
-for i in $(seq 1 100); do
-  if [[ "$(a shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; then break; fi
+trap 'timeout 15 "$adb_bin" -s "$serial" logcat -d > "$out/android.log" 2>/dev/null || true; tail -50 "$out/emulator.log"; kill "$emu" 2>/dev/null || true' EXIT
+ready=
+for i in $(seq 1 36); do
+  kill -0 "$emu" || { echo "Emulator exited before launcher test"; exit 11; }
+  ready=$(timeout 7 "$adb_bin" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || true)
+  if [[ "$ready" == 1 ]]; then break; fi
+  if [[ $((i%5)) == 0 ]]; then
+    echo "Waiting for guest boot ($i)"
+    "$adb_bin" devices -l
+  fi
   sleep 4
 done
-test "$(a shell getprop sys.boot_completed | tr -d "\r")" = 1
+test "$ready" = 1 || { echo "Android never started its launcher"; exit 12; }
+echo "Android booted; starting launcher path"
 a shell cmd connectivity airplane-mode enable
 a shell svc wifi disable
 a shell svc data disable
@@ -60,7 +69,7 @@ a shell cmd package set-home-activity "$home" || true
 a install -r "$w/1119.apk"
 a install -r "$w/pin.apk"
 a root
-a wait-for-device
+timeout 30 "$adb_bin" -s "$serial" wait-for-device
 test "$(a shell id -u | tr -d '\r')" = 0
 source seed.sh
 source dump.sh
