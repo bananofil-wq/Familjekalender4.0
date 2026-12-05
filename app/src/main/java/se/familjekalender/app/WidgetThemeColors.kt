@@ -19,6 +19,7 @@ internal object WidgetThemeColors {
     const val SUNSET = "PREMIUM_SUNSET"
     const val SALVIA = "SALVIA_3D_WIDGET"
     const val MIDNATT = "MIDNATT_WIDGET"
+    const val SATIN = "CARBON_SATIN_DEPTH_WIDGET"
     // One-time upgrade: the user asked for Solnedgång, but the old APK
     // persisted ORIGINAL_WIDGET even after the new style was installed.
     private const val SUNSET_ACTIVATED = "widget_sunset_activated_20261114_v2"
@@ -125,10 +126,14 @@ internal object WidgetThemeColors {
     )
 
     fun premiumLook(choice: String): PremiumLook? =
-        premiumLooks.firstOrNull { it.id == choice }
+        premiumLooks.firstOrNull { it.id == choice } ?: if (choice == SATIN)
+            premiumLooks.first { it.id == MIDNATT }.copy(
+                id = SATIN, title = "Kolfiber Satin Plus", description = "Djup kolfiberväv och tydlig tryckrespons",
+            )
+        else null
 
     internal fun normalizedChoice(choice: String?): String =
-        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA || it == MIDNATT } ?: SUNSET
+        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA || it == MIDNATT || it == SATIN } ?: SUNSET
 
     /**
      * The Solnedgång rollout must migrate a previously installed Nuvarande
@@ -448,6 +453,18 @@ internal object WidgetThemeColors {
             else palette(resolveCleanVisualTheme(choice))
 
     fun previewMaterials(choice: String): PreviewMaterials {
+        if (choice == SATIN) return previewMaterials(MIDNATT).copy(
+            background = R.drawable.widget_satin_shell,
+            badgeDay = R.drawable.widget_satin_day,
+            badgeNumber = R.drawable.widget_satin_date,
+            todo = R.drawable.widget_satin_control,
+            shopping = R.drawable.widget_satin_control,
+            refresh = R.drawable.widget_satin_add,
+            row = R.drawable.widget_satin_event,
+            reminder = R.drawable.widget_satin_footer,
+            reminderRow = R.drawable.widget_satin_reminder,
+            weekBadge = R.drawable.widget_satin_week,
+        )
         if (choice == SALVIA) return PreviewMaterials(
             background = R.drawable.widget_salvia_shell,
             badgeDay = R.drawable.widget_salvia_badge_day,
@@ -582,6 +599,7 @@ internal object WidgetThemeColors {
         val style = colors(context)
         val premium = premiumLook(savedChoice(context))
         val sunset = savedChoice(context) == SUNSET
+        val satin = premium?.id == SATIN
         // Apply the classic resources as well, so switching BACK from a selected
         // skin fully restores the original widget without re-adding it to the launcher.
         if (premium != null) {
@@ -596,6 +614,7 @@ internal object WidgetThemeColors {
         // The reference artwork is the actual widget background, not a mock preview.
         // Existing live event rows, counters, scrolling and PendingIntents sit above it.
         val materialResource = when {
+            satin -> R.drawable.widget_satin_shell
             sunset -> R.drawable.widget_sunset_vector
             style.skin == Skin.MIDNATT -> R.drawable.widget_midnatt_shell
             else -> WidgetReferenceImages.image(style.skin, "material")
@@ -726,6 +745,26 @@ internal object WidgetThemeColors {
                     (10f * d).toInt(), (5f * d).toInt())
             }
         }
+        if (satin) {
+            views.setInt(R.id.widget_badge_day, "setBackgroundResource", R.drawable.widget_satin_day)
+            views.setInt(R.id.widget_badge_number, "setBackgroundResource", R.drawable.widget_satin_date)
+            views.setInt(R.id.widget_date, "setBackgroundResource", R.drawable.widget_satin_date_label)
+            views.setInt(R.id.widget_quick_add, "setBackgroundResource", R.drawable.widget_satin_add)
+            views.setInt(R.id.widget_todo, "setBackgroundResource", R.drawable.widget_satin_control)
+            views.setInt(R.id.widget_shopping, "setBackgroundResource", R.drawable.widget_satin_control)
+            views.setInt(R.id.widget_week_reminders, "setBackgroundResource", R.drawable.widget_satin_footer)
+            views.setInt(R.id.widget_week_reminders_week, "setBackgroundResource", R.drawable.widget_satin_week)
+            intArrayOf(
+                R.id.widget_birthday_1, R.id.widget_birthday_2,
+                R.id.widget_private_reminder_1, R.id.widget_private_reminder_2, R.id.widget_private_reminder_more,
+                R.id.widget_persistent_reminder_1, R.id.widget_persistent_reminder_2, R.id.widget_persistent_reminder_more,
+                R.id.widget_week_reminder_empty, R.id.widget_week_reminder_1, R.id.widget_week_reminder_2,
+                R.id.widget_week_reminder_3,
+            ).forEach { views.setInt(it, "setBackgroundResource", R.drawable.widget_satin_reminder) }
+        } else {
+            // RemoteViews reapplies same-layout actions in place on some launchers.
+            views.setInt(R.id.widget_date, "setBackgroundResource", android.R.color.transparent)
+        }
         if (sunset) {
             // The uploaded sample's original button graphics included opaque
             // rectangular pixels. Use clean bevels, preserving live tap targets.
@@ -761,7 +800,10 @@ internal object WidgetThemeColors {
 
     fun applyEvent(context: Context, views: RemoteViews) {
         val style = colors(context)
-        if (savedChoice(context) == SUNSET) {
+        val selected = savedChoice(context)
+        if (selected == SATIN) {
+            views.setInt(R.id.widget_item_root, "setBackgroundResource", R.drawable.widget_satin_event)
+        } else if (selected == SUNSET) {
             views.setInt(R.id.widget_item_root, "setBackgroundResource",
                 R.drawable.widget_sunset_event_clean)
         } else if (style.skin == Skin.CARBON_RED) {
@@ -784,10 +826,11 @@ internal object WidgetThemeColors {
 
     fun applyHeader(context: Context, views: RemoteViews) {
         val style = colors(context)
-        val sunset = savedChoice(context) == SUNSET
+        val choice = savedChoice(context)
+        val sunset = choice == SUNSET
         if (style.skin == Skin.MIDNATT) {
             views.setInt(R.id.widget_list_header_root, "setBackgroundResource",
-                R.drawable.widget_midnatt_header)
+                if (choice == SATIN) R.drawable.widget_satin_header else R.drawable.widget_midnatt_header)
         } else if (sunset) {
             // A subtle left-to-right dark scrim keeps the actual date legible
             // against the bright, changing photo without blocking the forest.

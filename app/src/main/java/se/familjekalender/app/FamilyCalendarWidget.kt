@@ -314,7 +314,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 data = Uri.parse("familjekalender://widget/$route/$appWidgetId")
                 putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                if (salvia) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (salvia || theme == WidgetThemeColors.SATIN) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val templatePending =
                 PendingIntent.getActivity(
