@@ -1,13 +1,19 @@
 package se.familjekalender.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -21,10 +27,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Three independent appearances inside the EXISTING home-screen widget selector. */
+/** A settings-only grid; choosing a theme still refreshes the same existing widget. */
 @Composable
 internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
     val context = LocalContext.current
@@ -95,93 +106,7 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Nuvarande", style = MaterialTheme.typography.titleSmall)
-                WidgetMaterialPreview(
-                    choice = WidgetThemeColors.ORIGINAL,
-                    modifier = Modifier.fillMaxWidth().height(190.dp)
-                        .clip(RoundedCornerShape(15.dp)),
-                )
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { chooseWidget(WidgetThemeColors.ORIGINAL) },
-                ) {
-                    Text(if (activeChoice == WidgetThemeColors.ORIGINAL) "Vald: Nuvarande" else "Välj Nuvarande")
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Solnedgång", style = MaterialTheme.typography.titleSmall)
-                WidgetMaterialPreview(
-                    choice = WidgetThemeColors.SUNSET,
-                    modifier = Modifier.fillMaxWidth().height(190.dp),
-                )
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { chooseWidget(WidgetThemeColors.SUNSET) },
-                ) {
-                    Text(if (activeChoice == WidgetThemeColors.SUNSET) "Vald: Solnedgång" else "Välj Solnedgång")
-                }
-            }
-        }
-        Column {
-            Text("Salvia 3D", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Salviagrön topp, ljusa aktivitetskort och knappar med djup.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-            )
-            WidgetMaterialPreview(
-                choice = WidgetThemeColors.SALVIA,
-                modifier = Modifier.fillMaxWidth().height(220.dp)
-                    .clip(RoundedCornerShape(15.dp)),
-            )
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { chooseWidget(WidgetThemeColors.SALVIA) },
-            ) {
-                Text(if (activeChoice == WidgetThemeColors.SALVIA) "Vald: Salvia 3D" else "Välj Salvia 3D")
-            }
-        }
-        Column {
-            Text("Midnatt", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Mörk grafit, dämpat lila och diskret djup i knapparna.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-            )
-            WidgetMaterialPreview(
-                choice = WidgetThemeColors.MIDNATT,
-                modifier = Modifier.fillMaxWidth().height(220.dp),
-            )
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { chooseWidget(WidgetThemeColors.MIDNATT) },
-            ) {
-                Text(if (activeChoice == WidgetThemeColors.MIDNATT) "Vald: Midnatt" else "Välj Midnatt")
-            }
-        }
-        Column {
-            Text("Kolfiber Satin Plus", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Tydlig kolfiberväv, grafit och synlig respons vid tryck.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-            )
-            WidgetMaterialPreview(
-                choice = WidgetThemeColors.SATIN,
-                modifier = Modifier.fillMaxWidth().height(220.dp),
-            )
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { chooseWidget(WidgetThemeColors.SATIN) },
-            ) {
-                Text(if (activeChoice == WidgetThemeColors.SATIN) "Vald: Kolfiber Satin Plus" else "Välj Kolfiber Satin Plus")
-            }
-        }
+        WidgetThemeGrid(activeChoice, onChoose = ::chooseWidget)
         refreshStatus?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -228,6 +153,93 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+private val selectableWidgetThemes = listOf(
+    WidgetThemeColors.ORIGINAL,
+    WidgetThemeColors.SUNSET,
+    WidgetThemeColors.SALVIA,
+    WidgetThemeColors.MIDNATT,
+    WidgetThemeColors.SATIN,
+)
+
+@Composable
+private fun WidgetThemeGrid(activeChoice: String, onChoose: (String) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    // Measure the settings panel, not the physical screen: its padding matters.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = widgetThemeColumnCount(maxWidth.value, fontScale)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            selectableWidgetThemes.chunked(columns).forEach { themes ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    themes.forEach { choice ->
+                        WidgetThemeTile(
+                            choice = choice,
+                            isSelected = choice == activeChoice,
+                            compact = columns == 2,
+                            onChoose = { onChoose(choice) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    // An odd last card stays the same size as the ones above it.
+                    repeat(columns - themes.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetThemeTile(
+    choice: String,
+    isSelected: Boolean,
+    compact: Boolean,
+    onChoose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = widgetChoiceLabel(choice)
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    OutlinedCard(
+        modifier = modifier,
+        shape = shape,
+        border = BorderStroke(
+            1.dp, if (isSelected) colors.primary else colors.outlineVariant,
+        ),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (isSelected) colors.primary.copy(alpha = .09f) else colors.surface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                minLines = if (compact) 2 else 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            WidgetMaterialPreview(
+                choice = choice,
+                modifier = Modifier.fillMaxWidth().height(if (compact) 148.dp else 190.dp)
+                    .clip(shape),
+            )
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+                    contentDescription = if (isSelected) "$label, aktivt tema" else "Välj $label"
+                    selected = isSelected
+                },
+                onClick = onChoose,
+            ) {
+                Text(if (isSelected) "Vald" else "Välj")
             }
         }
     }

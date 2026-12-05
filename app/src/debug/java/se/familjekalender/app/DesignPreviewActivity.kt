@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,7 +22,18 @@ class DesignPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val screen = intent.getStringExtra("screen") ?: "calendar"
-        setContent { ResponsiveApp { PreviewScreen(screen) } }
+        setContent {
+            ResponsiveApp {
+                if (screen == "widget_grid") {
+                    Surface(color = Color(0xFF211B2C), modifier = Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 44.dp, vertical = 18.dp)) {
+                            WidgetThemeSettings(CleanVisualTheme.CURRENT)
+                        }
+                    }
+                } else PreviewScreen(screen)
+            }
+        }
     }
 }
 
