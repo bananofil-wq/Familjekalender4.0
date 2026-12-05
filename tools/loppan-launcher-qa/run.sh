@@ -9,10 +9,20 @@ adb_bin="$ANDROID_HOME/platform-tools/adb"
 export ADB_SERVER_PORT=5037
 serial=emulator-5564
 a() { "$adb_bin" -s "$serial" "$@"; }
-for n in 1119 1121; do
-  v="4.3.20261205.$n"
-  curl -fSsL --retry 2 "https://github.com/bananofil-wq/Familjekalender4.0/releases/download/v$v/Familjekalender-$v.apk" -o "$w/$n.apk"
+# Use the currently published version as baseline, and a signed PR artifact
+# as candidate. This branch cannot publish either artifact.
+curl -fSsL --retry 2 "https://github.com/bananofil-wq/Familjekalender4.0/releases/download/v4.3.20261205.1121/Familjekalender-4.3.20261205.1121.apk" -o "$w/baseline.apk"
+candidate_run=47565069618
+echo "Waiting for signed candidate from pull request build $candidate_run"
+timeout 700 gh run watch "$candidate_run" --repo bananofil-wq/Familjekalender4.0 --interval 12 --exit-status
+mkdir -p "$w/signed-candidate"
+gh run download "$candidate_run" --repo bananofil-wq/Familjekalender4.0 --pattern 'Familjekalender-update-*' -D "$w/signed-candidate"
+candidate_apk=$(find "$w/signed-candidate" -name '*.apk' -print -quit)
+test -s "$candidate_apk"
+cp "$candidate_apk" "$w/candidate.apk"
+for n in baseline candidate; do
   "$b/apksigner" verify --print-certs "$w/$n.apk" | grep -qFi 436f7944e248e24a416a068dd87ec594f964019ca5fffb078b2d17d191aafda9
+  "$b/aapt2" dump badging "$w/$n.apk" | grep "^package:" | tee "$out/version-$n.txt"
 done
 # Synthetic two-tone fixture, no real data or personal images.
 python3 - "$out/portrait.png" <<'PY'
@@ -60,7 +70,7 @@ home=$(a shell cmd package query-activities --brief -a android.intent.action.MAI
 test -n "$home"
 echo "Launcher $home" | tee "$out/launcher.txt"
 a shell cmd package set-home-activity "$home" || true
-a install -r "$w/1119.apk"
+a install -r "$w/baseline.apk"
 a root
 timeout 30 "$adb_bin" -s "$serial" wait-for-device
 test "$(a shell id -u | tr -d '\r')" = 0
@@ -141,7 +151,7 @@ PY
 seed "$id"
 a shell input keyevent KEYCODE_HOME
 sleep 3
-dump home-1119
+dump home-baseline
 # Work with actual launcher frame bounds, not assumed widget dimensions.
 bounds() {
   python3 - "$out/$1.xml" "$2" <<'PY'
@@ -272,7 +282,7 @@ PY
   a shell "cat /data/local/tmp/loppan-qa-launcher.db > '$db'; rm -f '$db-wal' '$db-shm'; restorecon '$db'"
   a shell am start -W -n "$home" -a android.intent.action.MAIN -c android.intent.category.HOME
   sleep 3
-  select_tall_page tall-page-1119
+  select_tall_page tall-page-baseline
 }
 select_tall_page() {
   local capture="$1"
@@ -306,16 +316,16 @@ close_tall() {
   a shell dumpsys appwidget > "$out/tall-options-after-$v.txt"
 }
 
-prepare_full 1119
+prepare_full baseline
 place_on_tall_test_page
-close_tall 1119
-a install -r "$w/1121.apk"
+close_tall baseline
+a install -r "$w/candidate.apk"
 sleep 3
 a shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n se.familjekalender.app/.FamilyCalendarWidget --eia appWidgetIds "$id"
 a shell input keyevent KEYCODE_HOME
 sleep 3
-select_tall_page tall-page-1121
-close_tall 1121
+select_tall_page tall-page-candidate
+close_tall candidate
 python3 - "$out" <<'PY' | tee "$out/geometry.txt"
 import sys,re,xml.etree.ElementTree as ET
 from pathlib import Path
@@ -327,9 +337,12 @@ def bounds(n,label,optional=False):
    return tuple(map(int,re.findall(r'\d+',item.get('bounds'))))
  if optional: return None
  raise ValueError(f'{n}: {label} missing')
-for v in ('1119','1121'):
+for v in ('baseline','candidate'):
  f=bounds(f'tall-resize-{v}','widget_resize_frame')
  a,b=(bounds(f'tall-{mode}-{v}','widget_content') for mode in ('resize','after'))
  p,q=(bounds(f'tall-{mode}-{v}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
  print(f'{v} tall frame {f}; card {a} -> {b}; portrait {p} -> {q}')
+ if v == 'candidate':
+  assert a == b, 'candidate card moved on exit'
+  assert p is not None and p == q, 'candidate did not keep a visible portrait on exit'
 PY
