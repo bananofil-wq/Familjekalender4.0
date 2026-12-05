@@ -54,7 +54,7 @@ a shell settings put global animator_duration_scale 0
 a shell settings put global transition_animation_scale 0
 a shell settings put global window_animation_scale 0
 a shell wm size 1168x2528
-a shell wm density 480
+a shell wm density 360
 a shell wm dismiss-keyguard
 home=$(a shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | grep -E 'nexuslauncher/|launcher3/' | head -1 | xargs)
 test -n "$home"
@@ -170,8 +170,8 @@ resize_cycles() {
     if [ "$n" = 2 ]; then
       to=$((hy-450))
     else
-      to=$((hy+465))
-      if [ "$to" -gt 2200 ]; then to=2200; fi
+      to=$((hy+530))
+      if [ "$to" -gt 1800 ]; then to=1800; fi
     fi
     a shell input swipe "$hx" "$hy" "$hx" "$to" 850
     sleep 3
@@ -203,22 +203,25 @@ python3 - "$out" <<'PY' | tee "$out/geometry.txt"
 import sys,re,xml.etree.ElementTree as ET
 from pathlib import Path
 w=Path(sys.argv[1])
-def bounds(n,label):
+def bounds(n,label,optional=False):
  r=ET.parse(w/(n+'.xml'))
  for item in r.iter('node'):
   if item.get('resource-id','').endswith(':id/'+label):
    return tuple(map(int,re.findall(r'\d+',item.get('bounds'))))
+ if optional: return None
  raise ValueError(f'{n}: {label} missing')
 def height(x): return x[3]-x[1]
 for v in ('1119','1121'):
  changed=0
+ photos=0
  for n in (1,2,3):
   label=f'{v}-{n}'
   f,g=(bounds(f'{mode}-{label}','widget_resize_frame') for mode in ('before','resize'))
   a,b=(bounds(f'{mode}-{label}','widget_content') for mode in ('resize','after'))
-  p,q=(bounds(f'{mode}-{label}','widget_loppan_portrait') for mode in ('resize','after'))
+  p,q=(bounds(f'{mode}-{label}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
+  photos += p is not None and q is not None
   changed+=height(f)!=height(g)
   print(f'{label} slot height {height(f)} -> {height(g)}; content width {a[2]-a[0]}; card {a} -> {b}; portrait {p} -> {q}; top delta {b[1]-a[1]}, bottom delta {b[3]-a[3]}')
- print(f'{v}: {changed}/3 drags changed the slot height')
- if changed==0: print('INCONCLUSIVE: no resize drag changed slot height')
+ print(f'{v}: {changed}/3 drags changed the slot height; {photos}/3 had a portrait on both sides of closing')
+ if changed==0 or photos==0: print('INCONCLUSIVE: requires actual resize and portrait-visible comparison')
 PY
