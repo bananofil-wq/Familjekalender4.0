@@ -23,6 +23,7 @@
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
         android:background="@drawable/widget_loppan_shell"
         android:orientation="vertical"
         android:paddingLeft="12dp"
