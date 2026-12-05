@@ -158,10 +158,24 @@ PY
 )"
 if [ "$hy" -lt 1480 ]; then a shell input swipe "$hx" "$hy" "$hx" 1620 900; fi
 sleep 2
+close_resize() {
+  local version="$1"
+  grep -q 'widget_resize_frame' "$out/resize-$version.xml"
+  # Tap actual empty workspace to the right of this near-full-width widget.
+  a shell input tap 832 1450
+  sleep 2
+  dump "tap-after-$version"
+  if grep -q 'widget_resize_frame' "$out/tap-after-$version.xml"; then
+    a shell input keyevent KEYCODE_BACK
+    sleep 2
+  fi
+  dump "after-$version"
+  if grep -q 'widget_resize_frame' "$out/after-$version.xml"; then
+    echo "Resize frame did not close on $version"; exit 18
+  fi
+}
 dump resize-1119
-a shell input tap 18 1050
-sleep 3
-dump after-1119
+close_resize 1119
 a install -r "$w/1121.apk"
 sleep 3
 a shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n se.familjekalender.app/.FamilyCalendarWidget --eia appWidgetIds "$id"
@@ -172,9 +186,7 @@ read -r x y <<<"$(center home-1121 widget_loppan_clock)"
 a shell input swipe "$x" "$y" "$x" "$y" 1200
 sleep 2
 dump resize-1121
-a shell input tap 18 1050
-sleep 3
-dump after-1121
+close_resize 1121
 python3 - "$out" <<'PY'
 import sys,re,xml.etree.ElementTree as ET
 from pathlib import Path
