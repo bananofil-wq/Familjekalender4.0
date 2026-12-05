@@ -16,8 +16,21 @@ jobs:
         run: |
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          sdkmanager --install 'emulator' 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-36;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name loppan-qa --package 'system-images;android-36;google_apis;x86_64'
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          mgr="$(find "$sdk_root/cmdline-tools" -type f -path '*/bin/sdkmanager' 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$mgr" ]; then
+            curl -fsSL --retry 2 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/cmdtools.zip"
+            unzip -q "$RUNNER_TEMP/cmdtools.zip" -d "$RUNNER_TEMP/cmdtools"
+            mgr="$RUNNER_TEMP/cmdtools/cmdline-tools/bin/sdkmanager"
+          fi
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          set +o pipefail
+          yes | "$mgr" --sdk_root="$sdk_root" --licenses >/dev/null
+          set -o pipefail
+          "$mgr" --sdk_root="$sdk_root" --install 'emulator' 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-36;google_apis;x86_64'
+          echo no | "$(dirname "$mgr")/avdmanager" create avd --force --name loppan-qa --package 'system-images;android-36;google_apis;x86_64'
       - name: Test both signed versions on the launcher
         run: bash tools/loppan-launcher-qa/run.sh
       - name: Preserve synthetic QA evidence
