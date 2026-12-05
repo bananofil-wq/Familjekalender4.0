@@ -16,7 +16,6 @@ class WidgetPremiumAssetsTest {
             val row: Int,
             val control: Int,
             val reminder: Int,
-            val reminderRow: Int,
             val day: Int,
             val date: Int,
             val week: Int,
@@ -27,7 +26,6 @@ class WidgetPremiumAssetsTest {
                 R.drawable.widget_photo_forest_wood_row,
                 R.drawable.widget_photo_forest_wood_control,
                 R.drawable.widget_photo_forest_wood_reminder,
-                R.drawable.widget_clean_forest_wood_reminder_row,
                 R.drawable.widget_premium_forest_wood_badge_day,
                 R.drawable.widget_premium_forest_wood_badge_number,
                 R.drawable.widget_premium_forest_wood_week_badge),
@@ -35,7 +33,6 @@ class WidgetPremiumAssetsTest {
                 R.drawable.widget_photo_obsidian_row,
                 R.drawable.widget_photo_obsidian_control,
                 R.drawable.widget_photo_obsidian_reminder,
-                R.drawable.widget_clean_obsidian_reminder_row,
                 R.drawable.widget_premium_obsidian_badge_day,
                 R.drawable.widget_premium_obsidian_badge_number,
                 R.drawable.widget_premium_obsidian_week_badge),
@@ -43,7 +40,6 @@ class WidgetPremiumAssetsTest {
                 R.drawable.widget_carbon_red_flat_event,
                 R.drawable.widget_carbon_red_flat_control,
                 R.drawable.widget_carbon_red_flat_reminder,
-                R.drawable.widget_carbon_red_flat_reminder_row,
                 R.drawable.widget_premium_carbon_red_badge_day,
                 R.drawable.widget_premium_carbon_red_badge_number,
                 R.drawable.widget_premium_carbon_red_week_badge),
@@ -51,7 +47,6 @@ class WidgetPremiumAssetsTest {
                 R.drawable.widget_photo_mist_forest_row,
                 R.drawable.widget_photo_mist_forest_control,
                 R.drawable.widget_photo_mist_forest_reminder,
-                R.drawable.widget_clean_mist_forest_reminder_row,
                 R.drawable.widget_premium_mist_forest_badge_day,
                 R.drawable.widget_premium_mist_forest_badge_number,
                 R.drawable.widget_premium_mist_forest_week_badge),
@@ -59,7 +54,6 @@ class WidgetPremiumAssetsTest {
                 R.drawable.widget_photo_nordic_dusk_row,
                 R.drawable.widget_photo_nordic_dusk_control,
                 R.drawable.widget_photo_nordic_dusk_reminder,
-                R.drawable.widget_clean_nordic_dusk_reminder_row,
                 R.drawable.widget_premium_nordic_dusk_badge_day,
                 R.drawable.widget_premium_nordic_dusk_badge_number,
                 R.drawable.widget_premium_nordic_dusk_week_badge),
@@ -70,7 +64,6 @@ class WidgetPremiumAssetsTest {
             assertEquals(item.choice + " row", item.row, surfaces.row)
             assertEquals(item.choice + " control", item.control, surfaces.todo)
             assertEquals(item.choice + " reminder", item.reminder, surfaces.reminder)
-            assertEquals(item.choice + " reminderRow", item.reminderRow, surfaces.reminderRow)
             assertEquals(item.choice + " day", item.day, surfaces.badgeDay)
             assertEquals(item.choice + " date", item.date, surfaces.badgeNumber)
             assertEquals(item.choice + " week", item.week, surfaces.weekBadge)
