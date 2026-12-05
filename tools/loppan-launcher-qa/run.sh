@@ -11,8 +11,8 @@ serial=emulator-5564
 a() { "$adb_bin" -s "$serial" "$@"; }
 # Use the currently published version as baseline, and a signed PR artifact
 # as candidate. This branch cannot publish either artifact.
-curl -fSsL --retry 2 "https://github.com/bananofil-wq/Familjekalender4.0/releases/download/v4.3.20261205.1121/Familjekalender-4.3.20261205.1121.apk" -o "$w/baseline.apk"
-candidate_run=47565069618
+curl -fSsL --retry 2 "https://github.com/bananofil-wq/Familjekalender4.0/releases/download/v4.3.20261205.1123/Familjekalender-4.3.20261205.1123.apk" -o "$w/baseline.apk"
+candidate_run=47567457842
 echo "Waiting for signed candidate from pull request build $candidate_run"
 timeout 700 gh run watch "$candidate_run" --repo bananofil-wq/Familjekalender4.0 --interval 12 --exit-status
 mkdir -p "$w/signed-candidate"
@@ -320,7 +320,7 @@ select_tall_page() {
   local capture="$1"
   dump "$capture"
   for i in 1 2 3 4; do
-    if grep -q 'widget_loppan_clock' "$out/$capture.xml"; then return 0; fi
+    if grep -q 'se.familjekalender.app:id/widget_date"' "$out/$capture.xml"; then return 0; fi
     a shell input swipe 800 720 160 720 500
     sleep 2
     dump "$capture"
@@ -330,7 +330,7 @@ select_tall_page() {
 }
 close_tall() {
   local v="$1" x y
-  read -r x y <<<"$(center "tall-page-$v" widget_loppan_clock)"
+  read -r x y <<<"$(center "tall-page-$v" widget_date)"
   a shell input swipe "$x" "$y" "$x" "$y" 1200
   sleep 2
   dump "tall-resize-$v"
@@ -351,9 +351,14 @@ close_tall() {
 prepare_full baseline
 place_on_tall_test_page
 close_tall baseline
+seed "$id" ORIGINAL_WIDGET
+a shell input keyevent KEYCODE_HOME
+sleep 3
+select_tall_page tall-page-original
+close_tall original
 a install -r "$w/candidate.apk"
 sleep 3
-a shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n se.familjekalender.app/.FamilyCalendarWidget --eia appWidgetIds "$id"
+seed "$id" LOPPAN_WIDGET
 a shell input keyevent KEYCODE_HOME
 sleep 3
 select_tall_page tall-page-candidate
@@ -369,12 +374,22 @@ def bounds(n,label,optional=False):
    return tuple(map(int,re.findall(r'\d+',item.get('bounds'))))
  if optional: return None
  raise ValueError(f'{n}: {label} missing')
-for v in ('baseline','candidate'):
+
+geometry={}
+for v in ('baseline','original','candidate'):
  f=bounds(f'tall-resize-{v}','widget_resize_frame')
  a,b=(bounds(f'tall-{mode}-{v}','widget_content') for mode in ('resize','after'))
  p,q=(bounds(f'tall-{mode}-{v}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
+ geometry[v]=(f,a,b,p,q)
  print(f'{v} tall frame {f}; card {a} -> {b}; portrait {p} -> {q}')
- if v == 'candidate':
-  assert a == b, 'candidate card moved on exit'
-  assert p is not None and p == q, 'candidate did not keep a visible portrait on exit'
+old,ref,new=(geometry[k] for k in ('baseline','original','candidate'))
+assert old[0] == ref[0] == new[0], 'Theme comparison was not in the same native slot'
+assert ref[3] is None and ref[4] is None, 'Nuvarande theme did not take effect'
+assert new[1] == new[2], 'Candidate card moved on exit'
+assert new[2] == ref[2], f'Candidate footprint {new[2]} did not match Nuvarande {ref[2]}'
+assert new[3] is not None and new[3] == new[4], 'Candidate did not keep a visible photo on exit'
+assert old[2] != ref[2], 'Baseline did not reproduce the reported mismatch'
+assert (new[4][2]-new[4][0],new[4][3]-new[4][1]) == (old[4][2]-old[4][0],old[4][3]-old[4][1]), 'Portrait size changed'
+for id in ('widget_quick_add','widget_todo','widget_shopping','widget_event_list','widget_week_reminders_title'):
+ bounds('tall-after-candidate',id)
 PY
