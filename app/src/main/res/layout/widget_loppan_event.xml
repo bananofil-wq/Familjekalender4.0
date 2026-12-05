@@ -8,6 +8,6 @@
       <TextView android:id="@+id/widget_item_activity" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="12sp" android:maxLines="2" android:ellipsize="end" />
       <TextView android:id="@+id/widget_item_live_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:textColor="#FFD0D3D7" android:textSize="10sp" android:maxLines="1" android:visibility="gone" />
     </LinearLayout>
-    <TextView android:id="@+id/widget_item_time" android:layout_width="54dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:gravity="end|center_vertical" android:textColor="#FFE2E2E5" android:textSize="10sp" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
+    <TextView android:id="@+id/widget_item_time" android:layout_width="68dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:gravity="end|center_vertical" android:textColor="#FFE2E2E5" android:textSize="9sp" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
   </LinearLayout>
 </FrameLayout>

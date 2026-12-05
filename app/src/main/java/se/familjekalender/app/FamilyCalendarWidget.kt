@@ -337,9 +337,11 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             views.setPendingIntentTemplate(R.id.widget_event_list, templatePending)
 
             bindActions(context, views, appWidgetId)
+            var loppanFooterRows = 0
             if (!salvia) showWeeklyReminders(context, appWidgetId, views, today,
                 runCatching { JSONArray(prefs.getString(cachedRowsPrefKey(appWidgetId), "[]") ?: "[]") }
-                    .getOrElse { JSONArray() })
+                    .getOrElse { JSONArray() },
+                onPinnedRowCount = { loppanFooterRows = it })
             val aiHint = FamilyWidgetIntelligence.cachedHint(context, appWidgetId, today)
             views.setTextViewText(R.id.widget_ai_insight, aiHint.orEmpty())
             views.setViewVisibility(R.id.widget_ai_insight, if (aiHint == null) View.GONE else View.VISIBLE)
@@ -352,9 +354,36 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
                     .takeIf { it > 0 } ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
                 val portrait = if (loppanPortraitFits(height)) LoppanWidgetPhoto.load(context) else null
-                views.setViewVisibility(
-                    R.id.widget_loppan_portrait_panel, if (portrait == null) View.GONE else View.VISIBLE,
-                )
+                val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                    else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                    .takeIf { it > 0 } ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    // The launcher gives us the grid bounds. Keep a short agenda short,
+                    // make the portrait wide like the chosen design, and end at the footer.
+                    val visible = agenda?.let { preview ->
+                        if (preview.remainingToday.isNotEmpty()) preview.remainingToday
+                        else preview.tomorrow.take(3)
+                    }.orEmpty()
+                    val dimensions = loppanWidgetDimensions(
+                        width, height, visible.size, loppanFooterRows, aiHint != null, portrait != null,
+                        visible.take(3).count { slot ->
+                            slot.time.contains('–') || slot.time.contains('-')
+                        },
+                    )
+                    views.setViewLayoutHeight(R.id.widget_event_list,
+                        dimensions.agendaDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewLayoutHeight(R.id.widget_loppan_portrait_panel,
+                        dimensions.portraitDp.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewVisibility(R.id.widget_premium_art, View.GONE)
+                    views.setViewVisibility(
+                        R.id.widget_loppan_portrait_panel,
+                        if (portrait != null && dimensions.portraitDp > 0) View.VISIBLE else View.GONE,
+                    )
+                } else {
+                    views.setViewVisibility(
+                        R.id.widget_loppan_portrait_panel, if (portrait == null) View.GONE else View.VISIBLE,
+                    )
+                }
                 if (portrait != null) views.setImageViewBitmap(R.id.widget_loppan_portrait, portrait)
             }
             views.setViewVisibility(
@@ -400,6 +429,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             today: LocalDate,
             json: JSONArray,
             inCollection: Boolean = false,
+            onPinnedRowCount: (Int) -> Unit = {},
         ): Boolean {
             // Collection actions must use the parent ListView's PendingIntent
             // template, while pinned legacy panels use standalone PendingIntents.
@@ -625,6 +655,9 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     if (entry != null) views.setOnClickPendingIntent(viewId, entry.second)
                 }
                 val hidden = compact.drop(visibleIds.size)
+                if (showReminders || compact.isNotEmpty()) {
+                    onPinnedRowCount(compact.size.coerceIn(1, visibleIds.size) + if (hidden.isEmpty()) 0 else 1)
+                }
                 views.setViewVisibility(
                     R.id.widget_week_reminder_more,
                     if (hidden.isEmpty()) View.GONE else View.VISIBLE,
