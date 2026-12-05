@@ -230,16 +230,92 @@ prepare_full() {
   cp "$out/full-after-$v.xml" "$out/home-$v.xml"
 }
 
+place_on_tall_test_page() {
+  local l=com.google.android.apps.nexuslauncher dry db target paired component
+  dry="$w/launcher-layout"
+  mkdir -p "$dry"
+  a shell am force-stop "$l"
+  mapfile -t launcher_dbs < <(a shell "find /data/user/0/$l/databases -name '*.db' -maxdepth 1" | tr -d '\r')
+  for db in "${launcher_dbs[@]}"; do
+    a pull "$db" "$dry/${db##*/}" >/dev/null
+    for paired in wal shm; do
+      if a shell "test -e '$db-$paired'"; then a pull "$db-$paired" "$dry/${db##*/}-$paired" >/dev/null; fi
+    done
+  done
+  target=$(python3 - "$dry" "$id" <<'PY'
+import sqlite3,sys
+from pathlib import Path
+w=Path(sys.argv[1])
+for path in w.glob('*.db'):
+ try:
+  with sqlite3.connect(path) as db:
+   row=db.execute('SELECT screen,cellX,cellY,spanX,spanY FROM favorites WHERE appWidgetId=?', (int(sys.argv[2]),)).fetchone()
+   if row is None: continue
+   old,x,y,width,height=row
+   existing=db.execute('SELECT max(screen) FROM favorites WHERE container=-100').fetchone()[0]
+   dst=max(0,existing or 0)+1
+   # Only reposition this synthetic widget on an otherwise empty test page.
+   db.execute('UPDATE favorites SET screen=?, cellY=0, spanY=? WHERE appWidgetId=?',(dst,height+y,int(sys.argv[2])))
+   db.commit()
+   db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+   (w/'geometry.txt').write_text(f'Before: {row}; page: {dst}; top row: 0; span: {width}x{height+y}\n')
+   print(path.name)
+   break
+ except sqlite3.DatabaseError as exc:
+  print(f'Skipping {path.name}: {exc}',file=sys.stderr)
+else: sys.exit('Could not locate the native launcher widget in its DB')
+PY
+)
+  cat "$dry/geometry.txt" | tee "$out/launcher-layout.txt"
+  db="/data/user/0/$l/databases/$target"
+  a push "$dry/$target" /data/local/tmp/loppan-qa-launcher.db >/dev/null
+  a shell "cat /data/local/tmp/loppan-qa-launcher.db > '$db'; rm -f '$db-wal' '$db-shm'; restorecon '$db'"
+  a shell am start -W -n "$home" -a android.intent.action.MAIN -c android.intent.category.HOME
+  sleep 3
+  select_tall_page tall-page-1119
+}
+select_tall_page() {
+  local capture="$1"
+  dump "$capture"
+  for i in 1 2 3 4; do
+    if grep -q 'widget_loppan_clock' "$out/$capture.xml"; then return 0; fi
+    a shell input swipe 800 720 160 720 500
+    sleep 2
+    dump "$capture"
+  done
+  echo "Tall launcher test page was not visible"
+  return 19
+}
+close_tall() {
+  local v="$1" x y
+  read -r x y <<<"$(center "tall-page-$v" widget_loppan_clock)"
+  a shell input swipe "$x" "$y" "$x" "$y" 1200
+  sleep 2
+  dump "tall-resize-$v"
+  grep -q 'widget_resize_frame' "$out/tall-resize-$v.xml"
+  a shell dumpsys appwidget > "$out/tall-options-before-$v.txt"
+  a shell input tap 890 1510
+  sleep 2
+  dump "tall-tap-after-$v"
+  if grep -q 'widget_resize_frame' "$out/tall-tap-after-$v.xml"; then
+    a shell input keyevent KEYCODE_BACK
+    sleep 2
+  fi
+  dump "tall-after-$v"
+  if grep -q 'widget_resize_frame' "$out/tall-after-$v.xml"; then return 18; fi
+  a shell dumpsys appwidget > "$out/tall-options-after-$v.txt"
+}
+
 prepare_full 1119
-resize_cycles 1119
+place_on_tall_test_page
+close_tall 1119
 a install -r "$w/1121.apk"
 sleep 3
 a shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n se.familjekalender.app/.FamilyCalendarWidget --eia appWidgetIds "$id"
 a shell input keyevent KEYCODE_HOME
 sleep 3
-dump home-1121
-prepare_full 1121
-resize_cycles 1121
+select_tall_page tall-page-1121
+close_tall 1121
 python3 - "$out" <<'PY' | tee "$out/geometry.txt"
 import sys,re,xml.etree.ElementTree as ET
 from pathlib import Path
@@ -251,22 +327,9 @@ def bounds(n,label,optional=False):
    return tuple(map(int,re.findall(r'\d+',item.get('bounds'))))
  if optional: return None
  raise ValueError(f'{n}: {label} missing')
-def height(x): return x[3]-x[1]
 for v in ('1119','1121'):
- f=bounds(f'full-resize-{v}','widget_resize_frame')
- a,b=(bounds(f'full-{mode}-{v}','widget_content') for mode in ('resize','after'))
- p,q=(bounds(f'full-{mode}-{v}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
- print(f'{v} full frame {f}; card {a} -> {b}; portrait {p} -> {q}')
- changed=0
- photos=0
- for n in (1,2,3):
-  label=f'{v}-{n}'
-  f,g=(bounds(f'{mode}-{label}','widget_resize_frame') for mode in ('before','resize'))
-  a,b=(bounds(f'{mode}-{label}','widget_content') for mode in ('resize','after'))
-  p,q=(bounds(f'{mode}-{label}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
-  photos += p is not None and q is not None
-  changed+=height(f)!=height(g)
-  print(f'{label} slot height {height(f)} -> {height(g)}; content width {a[2]-a[0]}; card {a} -> {b}; portrait {p} -> {q}; top delta {b[1]-a[1]}, bottom delta {b[3]-a[3]}')
- print(f'{v}: {changed}/3 drags changed the slot height; {photos}/3 had a portrait on both sides of closing')
- if changed==0 or photos==0: print('INCONCLUSIVE: requires actual resize and portrait-visible comparison')
+ f=bounds(f'tall-resize-{v}','widget_resize_frame')
+ a,b=(bounds(f'tall-{mode}-{v}','widget_content') for mode in ('resize','after'))
+ p,q=(bounds(f'tall-{mode}-{v}','widget_loppan_portrait',optional=True) for mode in ('resize','after'))
+ print(f'{v} tall frame {f}; card {a} -> {b}; portrait {p} -> {q}')
 PY
