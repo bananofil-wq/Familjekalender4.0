@@ -1,0 +1,29 @@
+name: Loppan launcher QA (no release)
+on:
+  push:
+    branches:
+      - qa/loppan-launcher
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure official Android emulator
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager --install 'emulator' 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-36;google_apis;x86_64'
+          echo no | avdmanager create avd --force --name loppan-qa --package 'system-images;android-36;google_apis;x86_64'
+      - name: Test both signed versions on the launcher
+        run: bash tools/loppan-launcher-qa/run.sh
+      - name: Preserve synthetic QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loppan-launcher-qa
+          path: /tmp/loppan-launcher-qa/test
+          if-no-files-found: warn

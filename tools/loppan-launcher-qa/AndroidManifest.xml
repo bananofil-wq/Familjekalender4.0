@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.loppan.launcher">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28"/>
+<application android:label="Synthetic calendar widget fixture">
+<activity android:name=".TestPin" android:exported="true"/>
+</application>
+</manifest>
