@@ -118,10 +118,12 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
             val premium = WidgetThemeColors.premiumLook(choice) != null
             val salvia = choice == WidgetThemeColors.SALVIA
             val satin = choice == WidgetThemeColors.SATIN
+            val loppan = choice == WidgetThemeColors.LOPPAN
             return when (val item = items[position]) {
                 is Item.Header ->
                     RemoteViews(context.packageName, when {
                         salvia -> R.layout.widget_salvia_agenda_header
+                        loppan -> R.layout.widget_loppan_header
                         satin -> R.layout.widget_satin_header
                         premium -> R.layout.widget_event_header_premium
                         else -> R.layout.widget_event_header
@@ -137,6 +139,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                 is Item.Event ->
                     RemoteViews(context.packageName, when {
                         salvia -> R.layout.widget_salvia_event
+                        loppan -> R.layout.widget_loppan_event
                         satin -> R.layout.widget_satin_event
                         premium -> R.layout.widget_event_item_premium
                         else -> R.layout.widget_event_item

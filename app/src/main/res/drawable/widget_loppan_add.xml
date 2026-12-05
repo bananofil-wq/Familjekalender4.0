@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#45343D2E"><item><layer-list><item><shape android:shape="rectangle"><gradient android:angle="270" android:startColor="#E9CA93" android:endColor="#C89D64"/><corners android:radius="9dp"/><stroke android:width="1dp" android:color="#F2D5A5"/></shape></item><item android:width="18dp" android:height="18dp" android:gravity="center" android:drawable="@drawable/widget_loppan_plus"/></layer-list></item></ripple>

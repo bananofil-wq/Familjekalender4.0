@@ -19,6 +19,7 @@ internal object WidgetThemeColors {
     const val SUNSET = "PREMIUM_SUNSET"
     const val SALVIA = "SALVIA_3D_WIDGET"
     const val MIDNATT = "MIDNATT_WIDGET"
+    const val LOPPAN = "LOPPAN_WIDGET"
     const val SATIN = "CARBON_SATIN_DEPTH_WIDGET"
     // One-time upgrade: the user asked for Solnedgång, but the old APK
     // persisted ORIGINAL_WIDGET even after the new style was installed.
@@ -122,6 +123,13 @@ internal object WidgetThemeColors {
             0xFFF3F1FB.toInt(), 0xFFBEC1D3.toInt(), 0xFFCBB7F2.toInt(),
             0xFFCBB7F2.toInt(), 0xFFF3F1FB.toInt(), 0xFFF3F1FB.toInt(),
             0xFF47375E.toInt(), 0xFF1D1F2D.toInt()
+        ),
+        PremiumLook(
+            LOPPAN, "Loppan", "Olivgrönt, varma guldtoner och ett foto som stannar på enheten", Skin.MIDNATT,
+            0xFF343D2E.toInt(), 0xFF242B21.toInt(), 0xFF454D3A.toInt(), 0xFF454D3A.toInt(),
+            0xFFFFF5E3.toInt(), 0xFFE1DCCD.toInt(), 0xFFEFCA93.toInt(),
+            0xFF2C3026.toInt(), 0xFFFFF5E3.toInt(), 0xFFFFF5E3.toInt(),
+            0xFFCDA671.toInt(), 0xFF343E31.toInt()
         )
     )
 
@@ -133,7 +141,7 @@ internal object WidgetThemeColors {
         else null
 
     internal fun normalizedChoice(choice: String?): String =
-        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA || it == MIDNATT || it == SATIN } ?: SUNSET
+        choice?.takeIf { it == ORIGINAL || it == SUNSET || it == SALVIA || it == MIDNATT || it == SATIN || it == LOPPAN } ?: SUNSET
 
     /**
      * The Solnedgång rollout must migrate a previously installed Nuvarande
@@ -452,6 +460,19 @@ internal object WidgetThemeColors {
             else palette(resolveCleanVisualTheme(choice))
 
     fun previewMaterials(choice: String): PreviewMaterials {
+        if (choice == LOPPAN) {
+            return PreviewMaterials(
+                background = R.drawable.widget_loppan_shell,
+                badgeDay = R.drawable.widget_loppan_day,
+                badgeNumber = R.drawable.widget_loppan_card,
+                todo = R.drawable.widget_loppan_card,
+                shopping = R.drawable.widget_loppan_card,
+                refresh = R.drawable.widget_loppan_add,
+                row = R.drawable.widget_loppan_card,
+                reminder = R.drawable.widget_loppan_card,
+                weekBadge = R.drawable.widget_loppan_week,
+            )
+        }
         if (choice == SATIN) return previewMaterials(MIDNATT).copy(
             background = R.drawable.widget_satin_shell,
             badgeDay = R.drawable.widget_satin_day,
@@ -600,6 +621,7 @@ internal object WidgetThemeColors {
         // The reference artwork is the actual widget background, not a mock preview.
         // Existing live event rows, counters, scrolling and PendingIntents sit above it.
         val materialResource = when {
+            premium?.id == LOPPAN -> R.drawable.widget_loppan_shell
             satin -> R.drawable.widget_satin_shell
             sunset -> R.drawable.widget_sunset_vector
             style.skin == Skin.MIDNATT -> R.drawable.widget_midnatt_shell
@@ -735,6 +757,19 @@ internal object WidgetThemeColors {
             // RemoteViews reapplies same-layout actions in place on some launchers.
             views.setInt(R.id.widget_date, "setBackgroundResource", android.R.color.transparent)
         }
+        if (premium?.id == LOPPAN) {
+            views.setInt(R.id.widget_badge_day, "setBackgroundResource", R.drawable.widget_loppan_day)
+            views.setInt(R.id.widget_badge_number, "setBackgroundResource", android.R.color.transparent)
+            views.setInt(R.id.widget_quick_add, "setBackgroundResource", R.drawable.widget_loppan_add)
+            intArrayOf(R.id.widget_todo, R.id.widget_shopping, R.id.widget_week_reminders).forEach {
+                views.setInt(it, "setBackgroundResource", R.drawable.widget_loppan_card)
+            }
+            views.setInt(R.id.widget_week_reminders_week, "setBackgroundResource", R.drawable.widget_loppan_week)
+            intArrayOf(
+                R.id.widget_week_reminder_empty, R.id.widget_week_reminder_1, R.id.widget_week_reminder_2,
+                R.id.widget_week_reminder_3, R.id.widget_week_reminder_more,
+            ).forEach { views.setTextColor(it, style.text) }
+        }
         if (sunset) {
             // The uploaded sample's original button graphics included opaque
             // rectangular pixels. Use clean bevels, preserving live tap targets.
@@ -757,7 +792,9 @@ internal object WidgetThemeColors {
     fun applyEvent(context: Context, views: RemoteViews) {
         val style = colors(context)
         val selected = savedChoice(context)
-        if (selected == SATIN) {
+        if (selected == LOPPAN) {
+            views.setInt(R.id.widget_item_root, "setBackgroundResource", R.drawable.widget_loppan_card)
+        } else if (selected == SATIN) {
             views.setInt(R.id.widget_item_root, "setBackgroundResource", R.drawable.widget_satin_event)
         } else if (selected == SUNSET) {
             views.setInt(R.id.widget_item_root, "setBackgroundResource",
@@ -784,7 +821,9 @@ internal object WidgetThemeColors {
         val style = colors(context)
         val choice = savedChoice(context)
         val sunset = choice == SUNSET
-        if (style.skin == Skin.MIDNATT) {
+        if (choice == LOPPAN) {
+            views.setInt(R.id.widget_list_header_root, "setBackgroundResource", R.drawable.widget_loppan_card)
+        } else if (style.skin == Skin.MIDNATT) {
             views.setInt(R.id.widget_list_header_root, "setBackgroundResource",
                 if (choice == SATIN) R.drawable.widget_satin_header else R.drawable.widget_midnatt_header)
         } else if (sunset) {

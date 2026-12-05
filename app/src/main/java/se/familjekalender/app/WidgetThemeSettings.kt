@@ -1,6 +1,11 @@
 package se.familjekalender.app
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,10 +27,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +72,28 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
         } catch (error: Exception) {
             android.util.Log.e("WidgetThemeSettings", "Could not update widget", error)
             "Valet är sparat, men Android kunde inte uppdatera widgeten."
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+    var loadingPhoto by remember { mutableStateOf(false) }
+    var photoRevision by remember { mutableStateOf(0) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !loadingPhoto) {
+            loadingPhoto = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { LoppanWidgetPhoto.import(context.applicationContext, uri) }
+                    photoRevision++
+                    chooseWidget(WidgetThemeColors.LOPPAN)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    refreshStatus = "Kunde inte läsa fotot. Prova att välja en annan bild."
+                } finally {
+                    loadingPhoto = false
+                }
+            }
         }
     }
 
@@ -106,7 +141,22 @@ internal fun WidgetThemeSettings(calendarTheme: CleanVisualTheme) {
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        WidgetThemeGrid(activeChoice, onChoose = ::chooseWidget)
+        WidgetThemeGrid(activeChoice, photoRevision = photoRevision, onChoose = { choice ->
+            if (!loadingPhoto) {
+                if (choice == WidgetThemeColors.LOPPAN && !LoppanWidgetPhoto.exists(context)) {
+                    photoPicker.launch(arrayOf("image/*"))
+                } else chooseWidget(choice)
+            }
+        })
+        if (activeChoice == WidgetThemeColors.LOPPAN) {
+            OutlinedButton(
+                enabled = !loadingPhoto,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { photoPicker.launch(arrayOf("image/*")) },
+            ) { Text("Byt Loppans foto") }
+            Text("Fotot sparas bara på den här enheten. För hela bilden, gör widgeten högre på hemskärmen.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
         refreshStatus?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
@@ -164,10 +214,11 @@ private val selectableWidgetThemes = listOf(
     WidgetThemeColors.SALVIA,
     WidgetThemeColors.MIDNATT,
     WidgetThemeColors.SATIN,
+    WidgetThemeColors.LOPPAN,
 )
 
 @Composable
-private fun WidgetThemeGrid(activeChoice: String, onChoose: (String) -> Unit) {
+private fun WidgetThemeGrid(activeChoice: String, photoRevision: Int, onChoose: (String) -> Unit) {
     val fontScale = LocalDensity.current.fontScale
     // Measure the settings panel, not the physical screen: its padding matters.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -181,6 +232,7 @@ private fun WidgetThemeGrid(activeChoice: String, onChoose: (String) -> Unit) {
                     themes.forEach { choice ->
                         WidgetThemeTile(
                             choice = choice,
+                            photoRevision = photoRevision,
                             isSelected = choice == activeChoice,
                             compact = columns == 2,
                             onChoose = { onChoose(choice) },
@@ -198,6 +250,7 @@ private fun WidgetThemeGrid(activeChoice: String, onChoose: (String) -> Unit) {
 @Composable
 private fun WidgetThemeTile(
     choice: String,
+    photoRevision: Int,
     isSelected: Boolean,
     compact: Boolean,
     onChoose: () -> Unit,
@@ -227,11 +280,33 @@ private fun WidgetThemeTile(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            WidgetMaterialPreview(
-                choice = choice,
-                modifier = Modifier.fillMaxWidth().height(if (compact) 148.dp else 190.dp)
-                    .clip(shape),
-            )
+            val previewModifier = Modifier.fillMaxWidth().height(if (compact) 148.dp else 190.dp).clip(shape)
+            if (choice == WidgetThemeColors.LOPPAN) {
+                val context = LocalContext.current
+                var portrait by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+                LaunchedEffect(photoRevision) {
+                    portrait = withContext(Dispatchers.IO) { LoppanWidgetPhoto.load(context) }
+                }
+                Column(
+                    previewModifier.background(Color(0xff303a2c)).padding(8.dp),
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    Text("16:42   +", color = Color(0xfffff5e3), fontSize = 16.sp)
+                    Text("To-do · Inköp", color = Color(0xffefca93), fontSize = 10.sp, maxLines = 1)
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 5.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xff283322)), contentAlignment = Alignment.Center) {
+                        val bitmap = portrait
+                        if (bitmap == null) {
+                            Text("Eget foto", color = Color(0xffefca93), fontSize = 10.sp)
+                        } else {
+                            Image(bitmap.asImageBitmap(), "Loppan", Modifier.matchParentSize(),
+                                contentScale = ContentScale.FillBounds)
+                        }
+                    }
+                    Text("Veckans påminnelser", color = Color(0xfffff5e3), fontSize = 9.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else WidgetMaterialPreview(choice = choice, modifier = previewModifier)
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                     contentDescription = if (isSelected) "$label, aktivt tema" else "Välj $label"
@@ -250,5 +325,6 @@ private fun widgetChoiceLabel(choice: String): String = when (choice) {
     WidgetThemeColors.SALVIA -> "Salvia 3D"
     WidgetThemeColors.MIDNATT -> "Midnatt"
     WidgetThemeColors.SATIN -> "Kolfiber Satin Plus"
+    WidgetThemeColors.LOPPAN -> "Loppan"
     else -> "Nuvarande"
 }

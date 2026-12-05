@@ -45,6 +45,16 @@ class FamilyCalendarWidget : AppWidgetProvider() {
         enqueueRefresh(context)
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, manager, appWidgetId, newOptions)
+        if (WidgetThemeColors.savedChoice(context) == WidgetThemeColors.LOPPAN) {
+            manager.updateAppWidget(appWidgetId, baseViews(context, appWidgetId))
+            manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_event_list)
+        }
+    }
+
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         schedulePeriodicRefresh(context)
@@ -225,6 +235,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
         }
 
         private fun layoutFor(theme: String): Int = when {
+            theme == WidgetThemeColors.LOPPAN -> R.layout.widget_family_calendar_loppan
             theme == WidgetThemeColors.SALVIA -> R.layout.widget_family_calendar_salvia
             WidgetThemeColors.premiumLook(theme) != null -> R.layout.widget_family_calendar_premium
             else -> R.layout.widget_family_calendar
@@ -287,7 +298,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 R.id.widget_badge_day,
                 today.dayOfWeek
                     .getDisplayName(java.time.format.TextStyle.SHORT, Locale("sv", "SE"))
-                    .uppercase(Locale("sv", "SE")),
+                    .uppercase(Locale("sv", "SE")).let { if (theme == WidgetThemeColors.LOPPAN) it.trimEnd('.') else it },
             )
             views.setTextViewText(R.id.widget_badge_number, today.dayOfMonth.toString())
             views.setTextViewText(R.id.widget_date, dateText)
@@ -314,7 +325,7 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                 data = Uri.parse("familjekalender://widget/$route/$appWidgetId")
                 putExtra(MainActivity.EXTRA_OPEN_TAB, 0)
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                if (salvia || theme == WidgetThemeColors.SATIN) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (salvia || theme == WidgetThemeColors.SATIN || theme == WidgetThemeColors.LOPPAN) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val templatePending =
                 PendingIntent.getActivity(
@@ -333,6 +344,15 @@ class FamilyCalendarWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_ai_insight, aiHint.orEmpty())
             views.setViewVisibility(R.id.widget_ai_insight, if (aiHint == null) View.GONE else View.VISIBLE)
             if (!salvia) WidgetThemeColors.apply(context, views)
+            if (theme == WidgetThemeColors.LOPPAN) {
+                val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+                val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                val portrait = if (loppanPortraitFits(height)) LoppanWidgetPhoto.load(context) else null
+                views.setViewVisibility(
+                    R.id.widget_loppan_portrait_panel, if (portrait == null) View.GONE else View.VISIBLE,
+                )
+                if (portrait != null) views.setImageViewBitmap(R.id.widget_loppan_portrait, portrait)
+            }
             views.setViewVisibility(
                 if (salvia) R.id.widget_salvia_quick_add_group else R.id.widget_quick_add,
                 if (WidgetFeatureSettings.enabled(context, WidgetFeatureSettings.QUICK_ADD))
@@ -544,7 +564,10 @@ class FamilyCalendarWidget : AppWidgetProvider() {
                     upcomingWeekReminders(today, reminders).forEachIndexed { index, reminder ->
                         compact += Triple(
                             weeklyReminderLabel(reminder),
-                            openCalendarPendingIntent(context, appWidgetId, 1_300 + index),
+                            if (WidgetThemeColors.savedChoice(context) == WidgetThemeColors.LOPPAN &&
+                                !reminder.eventId.isNullOrBlank()
+                            ) openCalendarEventPendingIntent(context, appWidgetId, reminder.eventId, 1_300 + index)
+                            else openCalendarPendingIntent(context, appWidgetId, 1_300 + index),
                             false,
                         )
                     }
