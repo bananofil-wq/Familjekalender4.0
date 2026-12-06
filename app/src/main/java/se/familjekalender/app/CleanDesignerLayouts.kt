@@ -1075,6 +1075,7 @@ private fun DesignerAgenda(
                         otherAgendaHandoffCaption(event)?.let { caption ->
                             Text(caption, color = spec.muted, fontSize = 10.sp, lineHeight = 12.sp)
                         }
+                        AgendaPackingLabel(event, spec.muted)
                         AgendaSyncLabel(event, spec.muted)
                         ChooseAgendaPickup(event, pickup, spec.accentStrong)
                     }

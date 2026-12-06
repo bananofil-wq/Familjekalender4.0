@@ -862,6 +862,12 @@ class FamilyCalendarWidget : AppWidgetProvider() {
 
         fun refreshFromCache(context: Context) = refreshAllWidgetsFromCache(context)
 
+        internal fun notifyPackingRowsChanged(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, FamilyCalendarWidget::class.java))
+            if (ids.isNotEmpty()) manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_event_list)
+        }
+
         private fun refreshAllWidgetsFromCache(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, FamilyCalendarWidget::class.java)

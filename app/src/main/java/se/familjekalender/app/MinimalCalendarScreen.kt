@@ -1961,6 +1961,7 @@ private fun NordicAgendaRow(
             val detailColor = if (darkMode) spec.text else Color(0xFF17334A)
             pickup?.let { Text(it.text, color = detailColor, fontSize = 11.sp) }
             otherAgendaHandoffCaption(event)?.let { Text(it, color = detailColor, fontSize = 10.sp) }
+            AgendaPackingLabel(event, detailColor)
             AgendaSyncLabel(event, detailColor)
             ChooseAgendaPickup(event, pickup, detailColor)
         }
@@ -3571,6 +3572,7 @@ private fun CleanDayAgendaCard(
                         )
                         pickup?.let { Text(it.text, color = if (it.canAssign) spec.warning else spec.text, fontSize = 11.sp) }
                         otherAgendaHandoffCaption(event)?.let { Text(it, color = spec.muted, fontSize = 11.sp) }
+                        AgendaPackingLabel(event, spec.muted)
                         AgendaSyncLabel(event, spec.muted)
                     }
                     ChooseAgendaPickup(event, pickup, spec.warning)

@@ -45,6 +45,25 @@ internal object FamilyOfflineCache {
     private fun optionalString(row: JSONObject, key: String): String? =
         if (row.isNull(key)) null else row.optString(key).takeIf { it.isNotBlank() }
 
+    fun loadPackingPreviews(context: Context, session: FamilySession): Map<String, String> =
+        read(context, session.id, "packing_previews")?.let { rows ->
+            buildMap {
+                repeat(rows.length()) { index ->
+                    rows.optJSONObject(index)?.let { row ->
+                        val id = row.optString("id")
+                        val text = row.optString("caption")
+                        if (id.isNotBlank() && text.isNotBlank()) put(id, text)
+                    }
+                }
+            }
+        }.orEmpty()
+
+    fun savePackingPreviews(context: Context, session: FamilySession, values: Map<String, String>) {
+        val rows = JSONArray()
+        values.forEach { (id, caption) -> rows.put(JSONObject().put("id", id).put("caption", caption)) }
+        write(context, session.id, "packing_previews", rows)
+    }
+
     fun saveMembers(context: Context, session: FamilySession, values: List<SyncMember>) {
         val rows = JSONArray()
         values.forEach {
@@ -151,7 +170,7 @@ internal object FamilyOfflineCache {
     }
 
     fun clear(context: Context, session: FamilySession) {
-        listOf("members", "shopping", "events", "todo").forEach { kind ->
+        listOf("members", "shopping", "events", "todo", "packing_previews").forEach { kind ->
             file(context, session.id, kind).delete()
         }
     }
