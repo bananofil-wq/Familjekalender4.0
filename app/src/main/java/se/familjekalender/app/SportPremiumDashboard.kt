@@ -550,6 +550,7 @@ private fun SportTraining(
                                 maxLines = eventTitleMaxLines(event),
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            AgendaPackingLabel(event, SportMuted)
                             Text(
                                 member?.name ?: "Familjen",
                                 color = member?.let(::memberColor) ?: SportMuted,

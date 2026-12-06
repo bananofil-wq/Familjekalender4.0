@@ -220,6 +220,14 @@ class FamilyCalendarWidgetWorker(appContext: Context, params: WorkerParameters) 
             }
 
             WidgetAgendaRefresh.schedule(applicationContext)
+            if (upcomingEvents != null && !prefs.getString("device_member_id", null).isNullOrBlank()) {
+                // Publish today's ordinary agenda before fetching this optional detail.
+                val packTargets = packingEventsFor(upcomingEvents, today, today.plusDays(1))
+                val packing = fetchSafely("packlistor") {
+                    AgendaPackingPreviews.reload(applicationContext, session, packTargets)
+                }
+                if (packing.value == true) FamilyCalendarWidget.notifyPackingRowsChanged(applicationContext)
+            }
             if (loaded.events.failed || loaded.members.failed || loaded.shopping.failed ||
                 loaded.todos.failed || loaded.handoffs.failed
             ) Result.retry() else Result.success()

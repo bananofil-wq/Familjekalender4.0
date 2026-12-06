@@ -45,6 +45,7 @@ internal fun JSONArray.appendWidgetEvents(
                 .put("date", date.toString())
                 .put("eventId", event.id)
                 .put("persistent", isPermanentReminderSource(event.source))
+                .put("packingEligible", supportsEventPackingList(event))
                 .put("memberKey", memberKey)
                 .put("who", who)
                 .put("activity", displayActivity)

@@ -70,6 +70,49 @@ internal object EventPackingStore {
             }
         }
 
+    suspend fun loadPreviews(session: FamilySession, events: List<SyncEvent>): Map<String, String?> =
+        withContext(Dispatchers.IO) {
+            val result = mutableMapOf<String, String?>()
+            val familyId = id(session.id)
+            for (batch in events.filter(::supportsEventPackingList).distinctBy { it.id }.chunked(20)) {
+                val eventIds = batch.joinToString(",") { id(it.id) }
+                val seriesIds = batch.mapNotNull { it.editableSeriesId() }.map(::id).distinct().joinToString(",")
+                val filter = if (seriesIds.isEmpty()) "event_id=in.($eventIds)"
+                    else "or=(event_id.in.($eventIds),series_id.in.($seriesIds))"
+                val previews = coroutineScope {
+                    val selected = async {
+                        fetchPreviewRows(session, "$items?family_id=eq.$familyId&$filter&select=id,label,event_id,series_id&order=created_at.asc,id.asc")
+                            .map { row ->
+                                PackingPreviewItem(row.getString("id"), row.getString("label"),
+                                    row.optString("event_id").takeUnless { row.isNull("event_id") },
+                                    row.optString("series_id").takeUnless { row.isNull("series_id") })
+                            }
+                    }
+                    val checked = async {
+                        fetchPreviewRows(session, "$checks?event_id=in.($eventIds)&select=event_id,item_id&order=event_id.asc,item_id.asc")
+                            .groupBy({ it.getString("event_id") }, { it.getString("item_id") })
+                            .mapValues { (_, rows) -> rows.toSet() }
+                    }
+                    packingPreviewsFor(batch, selected.await(), checked.await())
+                }
+                result.putAll(previews)
+            }
+            result
+        }
+
+    private fun fetchPreviewRows(session: FamilySession, path: String): List<JSONObject> = buildList {
+        val pageSize = 200
+        var offset = 0
+        while (true) {
+            val rows = JSONArray(SupabaseSync.request(
+                "GET", "$path&limit=$pageSize&offset=$offset", familyCode = session.code,
+            ))
+            repeat(rows.length()) { add(rows.getJSONObject(it)) }
+            if (rows.length() < pageSize) break
+            offset += pageSize
+        }
+    }
+
     suspend fun add(session: FamilySession, event: SyncEvent, text: String, wholeSeries: Boolean): PackingItem =
         withContext(Dispatchers.IO) {
             require(supportsEventPackingList(event))
@@ -101,15 +144,19 @@ internal object EventPackingStore {
 }
 
 @Composable
-internal fun EventPackingListAction(session: FamilySession, event: SyncEvent) {
+internal fun EventPackingListAction(
+    session: FamilySession, event: SyncEvent, onSaved: suspend (PackingList) -> Unit = {},
+) {
     if (!supportsEventPackingList(event)) return
     var open by remember(session.id, event.id) { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text("Packlista") }
-    if (open) EventPackingListDialog(session, event, onDismiss = { open = false })
+    if (open) EventPackingListDialog(session, event, onSaved, onDismiss = { open = false })
 }
 
 @Composable
-private fun EventPackingListDialog(session: FamilySession, event: SyncEvent, onDismiss: () -> Unit) {
+private fun EventPackingListDialog(
+    session: FamilySession, event: SyncEvent, onSaved: suspend (PackingList) -> Unit, onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val stateKey = "${session.id}:${event.id}:${event.seriesId}"
     val lock = remember(stateKey) { Mutex() }
@@ -144,7 +191,9 @@ private fun EventPackingListDialog(session: FamilySession, event: SyncEvent, onD
             try {
                 lock.withLock {
                     val snapshot = view ?: return@withLock
-                    view = action(snapshot)
+                    val updated = action(snapshot)
+                    view = updated
+                    onSaved(updated)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

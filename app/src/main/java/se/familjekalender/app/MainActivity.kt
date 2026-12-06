@@ -605,6 +605,38 @@ private fun SyncedApp(
     val waitingForCalendarSync by produceState(emptySet<String>(), session.id, session.code) {
         OfflineMutationQueue.calendarPendingIds(session).collect { value = it }
     }
+    val packPreviews by produceState(emptyMap<String, String>(), session.id, session.code, deviceMemberId) {
+        if (deviceMemberId.isNullOrBlank()) {
+            value = emptyMap()
+        } else {
+            AgendaPackingPreviews.changed.collect {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    FamilyOfflineCache.loadPackingPreviews(context, session)
+                }
+            }
+        }
+    }
+    val packTargets = remember(events, selectedDate, waitingForCalendarSync) {
+        packingEventsFor(events, selectedDate, selectedDate).filterNot { it.id in waitingForCalendarSync }
+    }
+    suspend fun refreshPackingForDay(targets: List<SyncEvent>) {
+        try {
+            if (AgendaPackingPreviews.reload(context, session, targets)) {
+                FamilyCalendarWidget.notifyPackingRowsChanged(context)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep the last confirmed preview when packing data is unavailable.
+        }
+    }
+    LaunchedEffect(session.id, session.code, selectedTab, deviceMemberId, packTargets) {
+        if (selectedTab != 0 || deviceMemberId.isNullOrBlank() || packTargets.isEmpty()) return@LaunchedEffect
+        while (true) {
+            refreshPackingForDay(packTargets)
+            delay(45_000L)
+        }
+    }
     val handoffWriteRevision = remember(session.id, session.code) { longArrayOf(0L) }
     fun applyHandoff(eventId: String, task: HandoffTask, updated: EventHandoff?) {
         handoffWriteRevision[0]++
@@ -903,6 +935,9 @@ private fun SyncedApp(
                     val handoffNames = remember(members) { members.associate { it.id to it.name } }
                     CompositionLocalProvider(
                         LocalCalendarHandoffs provides handoffLabels,
+                        LocalAgendaPacking provides if (mode == UiLayoutMode.HUGO_CHILD || deviceMemberId.isNullOrBlank()) {
+                            emptyMap()
+                        } else packPreviews,
                         LocalCalendarHandoffNames provides handoffNames,
                         LocalOpenAgendaPickup provides (
                             if (deviceMemberId != null && mode != UiLayoutMode.HUGO_CHILD) {
@@ -1408,7 +1443,18 @@ private fun SyncedApp(
             handoffCaption = FamilyHandoffLabels.caption(event, handoffLabels[event.id].orEmpty(), handoffNames),
             actions = if (uiLayoutMode == UiLayoutMode.HUGO_CHILD) null else ({
                 if (deviceMemberId != null && event.id !in waitingForCalendarSync) {
-                    EventPackingListAction(session, event)
+                    EventPackingListAction(session, event) { updated ->
+                        try {
+                            AgendaPackingPreviews.onSaved(context, session, event, updated)
+                            FamilyCalendarWidget.notifyPackingRowsChanged(context)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // The server already saved the list. A cache failure is not a failed save.
+                        }
+                        scope.launch { refreshPackingForDay(packTargets) }
+                        FamilyCalendarWidget.enqueueRefresh(context)
+                    }
                 }
                 FamilyEventHandoffAction(
                     session, event, members, deviceMemberId,

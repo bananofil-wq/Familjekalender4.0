@@ -29,4 +29,25 @@ class EventPackingListTest {
         assertFalse(supportsEventPackingList(activity.copy(source = "sportadmin")))
         assertFalse(supportsEventPackingList(activity.copy(title = "🌈 Födelsedag")))
     }
+
+    @Test fun agendaPreviewKeepsSingleItemsAndOccurrenceChecksSeparate() {
+        val today = LocalDate.of(2026, 12, 6)
+        val series = "20000000-0000-4000-8000-000000000010"
+        val first = SyncEvent("20000000-0000-4000-8000-000000000001", "Simning",
+            today, "17:00", null, "manual", seriesId = series)
+        val second = first.copy(id = "20000000-0000-4000-8000-000000000002", date = today.plusDays(1))
+        val private = first.copy(id = "20000000-0000-4000-8000-000000000003", source = "manual_private")
+        val unrelated = first.copy(id = "20000000-0000-4000-8000-000000000004", seriesId = null)
+        val items = listOf(
+            PackingPreviewItem("one", "Badkläder", null, series),
+            PackingPreviewItem("two", "Handduk", first.id, null),
+        )
+        val events = listOf(first, second, private, unrelated)
+        assertEquals(mapOf(first.id to "Packa: Badkläder (+1)", second.id to "Packa: Badkläder",
+            unrelated.id to null), packingPreviewsFor(events, items, emptyMap()))
+        assertEquals(mapOf(first.id to "Packat 2/2", second.id to "Packa: Badkläder",
+            unrelated.id to null), packingPreviewsFor(events, items, mapOf(first.id to setOf("one", "two"))))
+        assertEquals(listOf(first, unrelated), packingEventsFor(events, today, today))
+        assertEquals(mapOf(first.id to null), packingPreviewsFor(listOf(first), emptyList(), emptyMap()))
+    }
 }

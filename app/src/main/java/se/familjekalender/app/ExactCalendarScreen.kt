@@ -667,6 +667,7 @@ private fun DayOverviewPopup(
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 14.sp,
                                                 )
+                                                AgendaPackingLabel(event, Color.White.copy(alpha = .8f))
                                                 if (event.time.isNotBlank()) {
                                                     Text(
                                                         event.time,
@@ -1759,6 +1760,7 @@ private fun DayPanel(
                                     maxLines = eventTitleMaxLines(event),
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                AgendaPackingLabel(event, Color.White.copy(alpha = .8f))
                                 if (event.time.isNotBlank())
                                     Text(
                                         event.time,

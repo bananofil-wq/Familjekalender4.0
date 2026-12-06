@@ -39,6 +39,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
             val birthday: Boolean,
             val color: Int,
             val pickup: String = "",
+            val packing: String = "",
         )
 
         private sealed interface Item {
@@ -64,13 +65,19 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
             items.clear()
             choice = WidgetThemeColors.savedChoice(context)
             val prefs = context.getSharedPreferences(FamilyCalendarWidget.WIDGET_PREFS, Context.MODE_PRIVATE)
-            val family = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE).getString("family_id", null)
+            val appPrefs = context.getSharedPreferences("family_calendar", Context.MODE_PRIVATE)
+            val family = appPrefs.getString("family_id", null)
+            val familyCode = appPrefs.getString("family_code", null)
             val cached = prefs.getString(FamilyCalendarWidget.cachedRowsPrefKey(widgetId), "[]") ?: "[]"
             val savedFamily = prefs.getString(FamilyCalendarWidget.cachedFamilyPrefKey(widgetId), null)
             val now = java.time.LocalDateTime.now()
             val today = now.toLocalDate()
             val rows = if (family.isNullOrBlank() || family != savedFamily) JSONArray()
                 else runCatching { JSONArray(cached) }.getOrElse { JSONArray() }
+            val packing = if (family != null && family == savedFamily && !familyCode.isNullOrBlank() &&
+                !appPrefs.getString("device_member_id", null).isNullOrBlank()
+            ) FamilyOfflineCache.loadPackingPreviews(context, FamilySession(family, "", familyCode))
+                else emptyMap()
             val agenda = widgetAgendaPreview(now, readWidgetAgendaSlots(rows))
             val showTomorrow = agenda.remainingToday.isEmpty() && (agenda.finishedToday || agenda.tomorrow.isNotEmpty())
             val day = if (showTomorrow) today.plusDays(1) else today
@@ -93,6 +100,7 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                     birthday = false,
                     color = row.optInt("color", 0xFF69B9F4.toInt()),
                     pickup = row.optString("pickup"),
+                    packing = if (row.optBoolean("packingEligible")) packing[row.optString("eventId")].orEmpty() else "",
                 ))
             }
             if (activities.isEmpty()) {
@@ -172,10 +180,11 @@ class FamilyCalendarWidgetService : RemoteViewsService() {
                         val liveStatus = if (event.date == LocalDate.now().toString() && WidgetFeatureSettings.enabled(
                                 context, WidgetFeatureSettings.LIVE_STATUS
                             )) widgetLiveStatus(event.time, LocalTime.now()) else ""
-                        setTextViewText(R.id.widget_item_live_status, liveStatus)
+                        val detail = listOf(event.packing, liveStatus).filter(String::isNotBlank).joinToString(" · ")
+                        setTextViewText(R.id.widget_item_live_status, detail)
                         setViewVisibility(
                             R.id.widget_item_live_status,
-                            if (liveStatus.isBlank()) View.GONE else View.VISIBLE,
+                            if (detail.isBlank()) View.GONE else View.VISIBLE,
                         )
                         setViewVisibility(
                             R.id.widget_item_time,

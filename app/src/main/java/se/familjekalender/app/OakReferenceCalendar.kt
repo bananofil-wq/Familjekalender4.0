@@ -647,6 +647,7 @@ private fun PremiumWoodAgenda(
                                 otherAgendaHandoffCaption(event)?.let { caption ->
                                     Text(caption, color = skin.panelInk, fontSize = 10.sp, lineHeight = 12.sp)
                                 }
+                                AgendaPackingLabel(event, skin.panelInk)
                                 AgendaSyncLabel(event, skin.panelInk)
                                 ChooseAgendaPickup(event, pickup, skin.panelInk)
                             }
