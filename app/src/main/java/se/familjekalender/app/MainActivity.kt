@@ -106,7 +106,6 @@ enum class ThemeMode(val label: String, val emoji: String) {
 enum class UiLayoutMode(val label: String, val description: String) {
     MINIMAL("Clean", "Ren månadskalender med en diskret markering per dag"),
     HUGO_CHILD("Hugo-läge", "Minecraft-inspirerat barnläge med live-GPS, skolläge och dagens aktiviteter"),
-    RUNNING("Sportläge", "Löpning i fokus med träningspass, progression, schema och återhämtning"),
     FULL("Fullständigt", "Alla översikter, familjeverktyg och den fulla kalendern"),
     PERSONAL(
         "Personligt",
@@ -300,6 +299,7 @@ fun FamilyCalendarApp(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("family_calendar", 0) }
+    LaunchedEffect(Unit) { prefs.edit().remove("sport_url").remove("sport_member_id").apply() }
     val notificationPermissionLauncher =
         rememberLauncherForActivityResult(contract = ActivityResultContracts.RequestPermission()) { granted ->
             prefs
@@ -397,18 +397,9 @@ fun FamilyCalendarApp(
                 FirstRunIdentityGate(session!!) {
                     SyncedApp(
                         session!!,
-                        prefs.getString("sport_url", "") ?: "",
-                        prefs.getString("sport_member_id", null),
                         themeMode,
                         uiLayoutMode,
                         cleanVisualTheme,
-                        { url, memberId ->
-                            prefs
-                                .edit()
-                                .putString("sport_url", url)
-                                .putString("sport_member_id", memberId)
-                                .apply()
-                        },
                         {
                             themeMode = it
                             prefs.edit().putString("theme_mode", it.name).apply()
@@ -496,12 +487,9 @@ private fun FamilySetupScreen(onReady: (FamilySession) -> Unit) {
 @Composable
 private fun SyncedApp(
     session: FamilySession,
-    sportUrl: String,
-    sportMemberId: String?,
     themeMode: ThemeMode,
     uiLayoutMode: UiLayoutMode,
     cleanVisualTheme: CleanVisualTheme,
-    onSportSettingsSaved: (String, String?) -> Unit,
     onThemeModeSaved: (ThemeMode) -> Unit,
     onUiLayoutModeSaved: (UiLayoutMode) -> Unit,
     onCleanVisualThemeSaved: (CleanVisualTheme) -> Unit,
@@ -822,26 +810,6 @@ private fun SyncedApp(
             }
         }
     }
-    LaunchedEffect(session.id, sportUrl, sportMemberId, lifecycle) {
-        if (sportUrl.isBlank()) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (isActive) {
-                try {
-                    val result = SupabaseSync.importSportAdmin(session, sportUrl, sportMemberId)
-                    if (result.imported > 0) {
-                        refresh()
-                        FamilyCalendarWidget.enqueueRefresh(context)
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // External feed availability must not affect the family calendar.
-                }
-                delay(30L * 60L * 1000L)
-            }
-        }
-    }
-
     // Shopping is shared family data and should feel live between phones.
     // Keep the general app sync at 30 minutes, but refresh only the shopping
     // list frequently while the Shopping tab is visible. Opening the tab also
@@ -909,7 +877,6 @@ private fun SyncedApp(
                 UiLayoutMode.MINIMAL ->
                     MinimalBottomNav(selectedTab, cleanVisualTheme) { selectedTab = it }
                 UiLayoutMode.HUGO_CHILD -> HugoBottomNav(selectedTab) { selectedTab = it }
-                UiLayoutMode.RUNNING -> SportBottomNav(selectedTab) { selectedTab = it }
                 else -> BottomNav(selectedTab) { selectedTab = it }
             }
         },
@@ -1039,27 +1006,6 @@ private fun SyncedApp(
                                     )
                                 }
 
-                            UiLayoutMode.RUNNING ->
-                                Box(Modifier.fillMaxSize().background(Color(0xFF0D0F10))) {
-                                    SportPremiumDashboard(
-                                        session = session,
-                                        selectedDate = selectedDate,
-                                        onSelectDate = { selectedDate = it },
-                                        events = events,
-                                        members = members,
-                                        onAdd = {
-                                            addEventInitialTitle = ""
-                                            showAddEvent = true
-                                        },
-                                        onEdit = { editEvent = it },
-                                        onOpenSettings = { selectedTab = 4 },
-                                        onOpenLocation = { selectedTab = 5 },
-                                        onRefresh = {
-                                            refresh()
-                                            FamilyCalendarWidget.enqueueRefresh(context)
-                                        },
-                                    )
-                                }
                         }
                     }
                 }
@@ -1281,8 +1227,6 @@ private fun SyncedApp(
                                 SettingsScreen(
                                     session,
                                     members.filter { it.id != ALL_FAMILY_MEMBER_ID },
-                                    sportUrl,
-                                    sportMemberId,
                                     themeMode,
                                     uiLayoutMode,
                                     cleanVisualTheme,
@@ -1297,22 +1241,7 @@ private fun SyncedApp(
                                     },
                                     { personalLayoutRevision++ },
                                     { selectedTab = 3 },
-                                    onSportSettingsSaved,
-                                ) { url, memberId ->
-                                    scope.launch {
-                                        message = "Importerar SportAdmin…"
-                                        runCatching {
-                                            SupabaseSync.importSportAdmin(
-                                                session,
-                                                url,
-                                                memberId,
-                                            )
-                                        }
-                                            .onSuccess { result -> message = result.message }
-                                            .onFailure { message = "SportAdmin-fel: ${it.message}" }
-                                        refresh()
-                                    }
-                                }
+                                )
 
                                 }
                             5 ->
@@ -3009,8 +2938,6 @@ private fun openNotificationSettings(context: Context) {
 private fun SettingsScreen(
     session: FamilySession,
     members: List<SyncMember>,
-    initialSportUrl: String,
-    initialSportMemberId: String?,
     themeMode: ThemeMode,
     uiLayoutMode: UiLayoutMode,
     cleanVisualTheme: CleanVisualTheme,
@@ -3022,8 +2949,6 @@ private fun SettingsScreen(
     onPersonalProfileChanged: (Int) -> Unit,
     onPersonalLayoutChanged: () -> Unit,
     onOpenFamily: () -> Unit,
-    onSaveSportSettings: (String, String?) -> Unit,
-    onImport: (String, String?) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -3050,15 +2975,6 @@ private fun SettingsScreen(
                 }
             }
         }
-    var url by remember(initialSportUrl) { mutableStateOf(initialSportUrl) }
-    var memberId by
-    remember(initialSportMemberId, members) {
-        mutableStateOf(
-            initialSportMemberId?.takeIf { id -> members.any { it.id == id } }
-                ?: members.firstOrNull()?.id
-        )
-    }
-
     var expandedCategory by remember { mutableStateOf<String?>(null) }
 
     Text(
@@ -3531,76 +3447,6 @@ private fun SettingsScreen(
     }
     Spacer(Modifier.height(9.dp))
 
-    SettingsCategoryCard(
-        title = "Kalenderkopplingar",
-        subtitle = "SportAdmin och synkronisering",
-        icon = Icons.Default.Share,
-        expanded = expandedCategory == "kopplingar",
-        onToggle = { expandedCategory = if (expandedCategory == "kopplingar") null else "kopplingar" },
-    ) {
-        SettingsSectionCard(
-            title = "SportAdmin",
-            subtitle = "Synka lagets kalender automatiskt var 30:e minut.",
-        ) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = { Text("Kalenderlänk") },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (members.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Gäller för",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(4.dp))
-                members.forEach { member ->
-                    val selected = memberId == member.id
-                    Surface(
-                        color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth().clickable { memberId = member.id },
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = selected, onClick = { memberId = member.id })
-                            Box(
-                                Modifier.size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(member.colorArgb.toInt()))
-                            )
-                            Spacer(Modifier.width(9.dp))
-                            Text(member.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = {
-                    onSaveSportSettings(url.trim(), memberId)
-                    onImport(url.trim(), memberId)
-                },
-                enabled = url.isNotBlank() && memberId != null,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = MaterialTheme.shapes.medium,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                    ),
-            ) {
-                Text("Spara och synka")
-            }
-        }
-    }
     Spacer(Modifier.height(9.dp))
 
     SettingsCategoryCard(
