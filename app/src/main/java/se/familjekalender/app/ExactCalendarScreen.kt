@@ -481,7 +481,7 @@ internal fun ExactCalendarScreen(
         ManageMonthEventsDialog(
             month = month,
             events =
-                events.filter { YearMonth.from(it.date) == month && it.source != "sportadmin" },
+                events.filter { YearMonth.from(it.date) == month },
             members = members,
             onDismiss = { showManageMonth = false },
             onDelete = { ids ->
