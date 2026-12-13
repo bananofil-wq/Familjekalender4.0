@@ -683,7 +683,6 @@ private fun DayOverviewPopup(
                                                     color = Color.White.copy(alpha = .64f),
                                                     fontSize = 11.sp,
                                                 )
-                                                {
                                                     TextButton(
                                                         onClick = { onEdit(event) },
                                                         contentPadding =
@@ -708,7 +707,6 @@ private fun DayOverviewPopup(
                                                             color = MaterialTheme.colorScheme.error,
                                                         )
                                                     }
-                                                }
                                             }
                                         }
                                     }
@@ -1668,14 +1666,12 @@ private fun DayPanel(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(end = 12.dp),
                 )
-                {
                     TextButton(
                         onClick = onManageMany,
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     ) {
                         Text("Hantera", fontSize = 9.sp)
                     }
-                }
                 FloatingActionButton(
                     onClick = onAdd,
                     containerColor = Color(0xFF8B21FF),
@@ -1772,7 +1768,6 @@ private fun DayPanel(
                     Text(
                         "Gäller: ${if (event.memberId == ALL_FAMILY_MEMBER_ID) "Hela familjen" else currentMember?.name ?: "Familjen"}"
                     )
-                    {
                         Text("Ändra person", fontWeight = FontWeight.SemiBold)
                         members.forEach { member ->
                             TextButton(
@@ -1784,12 +1779,10 @@ private fun DayPanel(
                                 Text(member.name)
                             }
                         }
-                    }
                 }
             },
             confirmButton = { TextButton(onClick = { selectedEvent = null }) { Text("Stäng") } },
             dismissButton = {
-                {
                     TextButton(
                         onClick = {
                             onDelete(event)
@@ -1798,7 +1791,6 @@ private fun DayPanel(
                     ) {
                         Text("Ta bort")
                     }
-                }
             },
         )
     }
