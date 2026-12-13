@@ -481,7 +481,7 @@ internal fun ExactCalendarScreen(
         ManageMonthEventsDialog(
             month = month,
             events =
-                events.filter { YearMonth.from(it.date) == month && it.source != "sportadmin" },
+                events.filter { YearMonth.from(it.date) == month },
             members = members,
             onDismiss = { showManageMonth = false },
             onDelete = { ids ->
@@ -683,7 +683,6 @@ private fun DayOverviewPopup(
                                                     color = Color.White.copy(alpha = .64f),
                                                     fontSize = 11.sp,
                                                 )
-                                                if (event.source != "sportadmin") {
                                                     TextButton(
                                                         onClick = { onEdit(event) },
                                                         contentPadding =
@@ -708,7 +707,6 @@ private fun DayOverviewPopup(
                                                             color = MaterialTheme.colorScheme.error,
                                                         )
                                                     }
-                                                }
                                             }
                                         }
                                     }
@@ -732,8 +730,7 @@ private fun DayOverviewPopup(
         val series =
             allEvents
                 .filter { candidate ->
-                    candidate.source != "sportadmin" &&
-                            if (event.seriesId != null) {
+                    if (event.seriesId != null) {
                                 candidate.seriesId == event.seriesId
                             } else {
                                 candidate.seriesId == null &&
@@ -810,7 +807,7 @@ internal fun EditEventDialog(
 ) {
     val context = LocalContext.current
     val birthday = isBirthdayEvent(event)
-    val canModify = event.source != "sportadmin"
+    val canModify = true
     var entryKind by remember(event.id) {
         mutableStateOf(
             when {
@@ -894,8 +891,7 @@ internal fun EditEventDialog(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    if (canModify) "Ändra detaljer och spara när du är klar."
-                    else "Den här aktiviteten hanteras av SportAdmin.",
+                    "Ändra detaljer och spara när du är klar.",
                     color = muted,
                     fontSize = 12.sp,
                 )
@@ -918,23 +914,7 @@ internal fun EditEventDialog(
             ) {
                 FamilyEventShareAction(event)
                 actions?.invoke()
-                if (!canModify) {
-                    Surface(
-                        color = Color(0xFFFFB86B).copy(alpha = .10f),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, Color(0xFFFFB86B).copy(alpha = .22f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            "Den här aktiviteten kommer från SportAdmin. Ändringar och borttagning görs där för att inte skrivas över vid nästa synk.",
-                            color = Color.White.copy(alpha = .88f),
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                } else {
-                    OutlinedTextField(
+                OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
                         label = {
@@ -1228,7 +1208,6 @@ internal fun EditEventDialog(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                }
             }
         },
         confirmButton = {
@@ -1288,7 +1267,7 @@ internal fun EditEventDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (canModify) "Avbryt" else "Stäng")
+                Text("Avbryt")
             }
         },
     )
@@ -1687,14 +1666,12 @@ private fun DayPanel(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(end = 12.dp),
                 )
-                if (events.any { it.source != "sportadmin" }) {
                     TextButton(
                         onClick = onManageMany,
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     ) {
                         Text("Hantera", fontSize = 9.sp)
                     }
-                }
                 FloatingActionButton(
                     onClick = onAdd,
                     containerColor = Color(0xFF8B21FF),
@@ -1791,7 +1768,6 @@ private fun DayPanel(
                     Text(
                         "Gäller: ${if (event.memberId == ALL_FAMILY_MEMBER_ID) "Hela familjen" else currentMember?.name ?: "Familjen"}"
                     )
-                    if (event.source != "sportadmin") {
                         Text("Ändra person", fontWeight = FontWeight.SemiBold)
                         members.forEach { member ->
                             TextButton(
@@ -1803,12 +1779,10 @@ private fun DayPanel(
                                 Text(member.name)
                             }
                         }
-                    }
                 }
             },
             confirmButton = { TextButton(onClick = { selectedEvent = null }) { Text("Stäng") } },
             dismissButton = {
-                if (event.source != "sportadmin") {
                     TextButton(
                         onClick = {
                             onDelete(event)
@@ -1817,7 +1791,6 @@ private fun DayPanel(
                     ) {
                         Text("Ta bort")
                     }
-                }
             },
         )
     }
@@ -2505,7 +2478,7 @@ private fun ManageMonthEventsDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Markera aktiviteterna du vill ta bort. SportAdmin-poster lämnas orörda.")
+                Text("Markera aktiviteterna du vill ta bort.")
                 Row {
                     TextButton(onClick = { selectedIds = events.map { it.id }.toSet() }) {
                         Text("Markera alla")

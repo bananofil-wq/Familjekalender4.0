@@ -37,7 +37,6 @@ enum class PersonalCalendarModule(val label: String, val description: String) {
     TODAY("Dagens agenda", "Kompakt lista med dagens aktiviteter"),
     CALENDAR("Månadskalender", "Den fullständiga månadskalendern"),
     RECURRING("Scheman", "Återkommande arbets-, skol- och löpscheman"),
-    RUNNING("Löpning", "Löpprogression, planering och historik"),
 }
 
 object PersonalLayoutStore {
@@ -67,7 +66,6 @@ object PersonalLayoutStore {
             3 to
                     listOf(
                         PersonalCalendarModule.CALENDAR,
-                        PersonalCalendarModule.RUNNING,
                         PersonalCalendarModule.RECURRING,
                     ),
         )
@@ -473,13 +471,6 @@ fun PersonalCalendarScreen(
                                     scope.launch { onRefresh() }
                                 }
 
-                            PersonalCalendarModule.RUNNING ->
-                                RunningProgressCard(
-                                    session = session,
-                                    members = members.filter { it.id != ALL_FAMILY_MEMBER_ID },
-                                    events = events,
-                                    onChanged = { onRefresh() },
-                                )
                         }
                     }
                 }

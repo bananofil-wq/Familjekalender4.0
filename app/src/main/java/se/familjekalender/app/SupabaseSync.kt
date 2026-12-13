@@ -1,6 +1,5 @@
 package se.familjekalender.app
 
-import biweekly.Biweekly
 import java.io.IOException
 import java.util.UUID
 import java.net.HttpURLConnection
@@ -13,13 +12,9 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Date
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,20 +30,6 @@ data class FamilySession(val id: String, val name: String, val code: String)
 data class SyncMember(val id: String, val name: String, val role: String, val colorArgb: Long)
 
 data class SyncShoppingItem(val id: String, val name: String, val checked: Boolean)
-
-data class SportAdminImportResult(
-    val imported: Int,
-    val failed: Int,
-    val firstError: String?,
-) {
-    val message: String
-        get() =
-            if (failed == 0) {
-                "$imported importerade"
-            } else {
-                "$imported importerade, $failed misslyckades: ${firstError ?: "okänt fel"}"
-            }
-}
 
 data class SyncEvent(
     val id: String,
@@ -645,184 +626,6 @@ object SupabaseSync {
         snapshots.size
     }
 
-    private val sportImportLock = Mutex()
-
-    suspend fun importSportAdmin(
-        session: FamilySession,
-        webcalUrl: String,
-        memberId: String?,
-    ): SportAdminImportResult = sportImportLock.withLock {
-        importSportAdminLocked(session, webcalUrl, memberId)
-    }
-
-    private suspend fun importSportAdminLocked(
-        session: FamilySession,
-        webcalUrl: String,
-        memberId: String?,
-    ): SportAdminImportResult =
-        withContext(Dispatchers.IO) {
-            val text = fetchText(webcalUrl.trim())
-            val calendar =
-                Biweekly.parse(text).first()
-                    ?: throw IllegalStateException("Kunde inte läsa SportAdmin-kalendern")
-
-            val now = ZonedDateTime.now(STOCKHOLM)
-            val recurrenceWindowStart = Date.from(now.minusMonths(1).toInstant())
-            val recurrenceHorizon = Date.from(now.plusMonths(12).toInstant())
-            val candidates = linkedMapOf<String, JSONObject>()
-            var imported = 0
-            var failed = 0
-            var firstError: String? = null
-
-            fun recordFailure(message: String) {
-                failed++
-                if (firstError == null) {
-                    firstError = message.take(240)
-                }
-            }
-
-            for (event in calendar.getEvents()) {
-                ensureActive()
-                val uid = event.getUid()?.getValue()
-                if (uid.isNullOrBlank()) {
-                    recordFailure("SportAdmin-händelse saknar UID")
-                    continue
-                }
-
-                val dateStart = event.getDateStart()
-                val startValue = dateStart?.getValue()
-                if (dateStart == null || startValue == null) {
-                    recordFailure("$uid saknar DTSTART")
-                    continue
-                }
-
-                val sourceTimeZone =
-                    calendar.getTimezoneInfo().getTimezone(dateStart)?.getTimeZone()
-                        ?: if (calendar.getTimezoneInfo().isFloating(dateStart)) {
-                            TimeZone.getTimeZone(STOCKHOLM.id)
-                        } else {
-                            TimeZone.getTimeZone("UTC")
-                        }
-
-                val title = event.getSummary()?.getValue()?.ifBlank { "SportAdmin" } ?: "SportAdmin"
-                val location = event.getLocation()?.getValue()?.takeIf { it.isNotBlank() }
-                val endValue = event.getDateEnd()?.getValue()
-                val durationMillis = endValue?.time?.minus(startValue.time)?.takeIf { it > 0L }
-                val recurrenceRule = event.getRecurrenceRule()
-
-                val occurrences = mutableListOf<Date>()
-                try {
-                    if (recurrenceRule == null) {
-                        occurrences += startValue
-                    } else {
-                        val iterator = recurrenceRule.getDateIterator(startValue, sourceTimeZone)
-                        iterator.advanceTo(recurrenceWindowStart)
-                        var generated = 0
-                        while (iterator.hasNext()) {
-                            val occurrence = iterator.next()
-                            if (occurrence.after(recurrenceHorizon)) {
-                                break
-                            }
-                            occurrences += occurrence
-                            generated++
-                            if (generated >= 10000) {
-                                throw IllegalStateException(
-                                    "$uid har fler än 10000 återkommande tillfällen"
-                                )
-                            }
-                        }
-                    }
-                } catch (error: Exception) {
-                    recordFailure(error.message ?: "$uid kunde inte expandera RRULE")
-                    continue
-                }
-
-                for (occurrence in occurrences) {
-                    val start =
-                        sportAdminDateTime(
-                            occurrence,
-                            startValue.hasTime(),
-                            sourceTimeZone,
-                        )
-                    val end = durationMillis?.let { millis ->
-                        start.plusNanos(millis * 1_000_000L)
-                    }
-                    val externalId =
-                        if (recurrenceRule == null) {
-                            uid
-                        } else {
-                            "$uid:${occurrence.time}"
-                        }
-                            .take(200)
-
-                    val body =
-                        JSONObject()
-                            .put("family_id", session.id)
-                            .put("title", title)
-                            .put("starts_at", start.toOffsetDateTime().toString())
-                            .put("source", "sportadmin")
-                            .put("external_id", externalId)
-
-                    body.put("ends_at", end?.takeIf { it.isAfter(start) }?.toOffsetDateTime()?.toString() ?: JSONObject.NULL)
-                    body.put("member_id", memberId?.takeUnless { it == ALL_FAMILY_MEMBER_ID } ?: JSONObject.NULL)
-                    body.put("location", location ?: JSONObject.NULL)
-                    candidates[externalId] = body
-                }
-            }
-
-            if (candidates.isNotEmpty()) {
-                val existing = loadSportAdminRows(session)
-                val changed = candidates.filter { (id, row) ->
-                    val old = existing[id]
-                    old == null || !sportAdminEquals(old, row)
-                }
-                for (batch in changed.values.chunked(40)) {
-                    ensureActive()
-                    try {
-                        request(
-                            "POST",
-                            "/rest/v1/calendar_events?on_conflict=family_id,source,external_id",
-                            JSONArray().apply { batch.forEach { put(it) } },
-                            session.code,
-                            preferRepresentation = false,
-                            preferExtra = "resolution=merge-duplicates",
-                        )
-                        imported += batch.size
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        failed += batch.size - 1
-                        recordFailure(error.message ?: "En grupp SportAdmin-aktiviteter kunde inte importeras")
-                    }
-                }
-            }
-
-            SportAdminImportResult(
-                imported = imported,
-                failed = failed,
-                firstError = firstError,
-            )
-        }
-
-    private fun loadSportAdminRows(session: FamilySession): Map<String, JSONObject> = buildMap {
-        val limit = 500
-        var offset = 0
-        do {
-            val page = JSONArray(request(
-                "GET",
-                "/rest/v1/calendar_events?family_id=eq.${session.id}&source=eq.sportadmin" +
-                    "&select=external_id,title,starts_at,ends_at,member_id,location" +
-                    "&order=external_id.asc,id.asc&limit=$limit&offset=$offset",
-                familyCode = session.code,
-            ))
-            repeat(page.length()) { index ->
-                val row = page.getJSONObject(index)
-                if (!row.isNull("external_id")) put(row.getString("external_id"), row)
-            }
-            offset += page.length()
-        } while (page.length() == limit)
-    }
-
     suspend fun loadShoppingInterestTerms(session: FamilySession): List<String> =
         withContext(Dispatchers.IO) {
             val names = linkedSetOf<String>()
@@ -993,32 +796,6 @@ object SupabaseSync {
 
     private fun normalizeShoppingName(value: String): String =
         value.lowercase(java.util.Locale("sv", "SE")).replace(Regex("[^a-z0-9åäö]+"), " ").trim()
-
-    private fun sportAdminDateTime(
-        date: Date,
-        hasTime: Boolean,
-        sourceTimeZone: TimeZone,
-    ): ZonedDateTime {
-        if (hasTime) {
-            return Instant.ofEpochMilli(date.time).atZone(STOCKHOLM)
-        }
-
-        val sourceDate =
-            Instant.ofEpochMilli(date.time).atZone(sourceTimeZone.toZoneId()).toLocalDate()
-        return ZonedDateTime.of(sourceDate, LocalTime.NOON, STOCKHOLM)
-    }
-
-    private fun fetchText(url: String): String {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 15000
-            connection.readTimeout = 20000
-            connection.instanceFollowRedirects = true
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
 
     private fun familyApiRequest(
         method: String,
